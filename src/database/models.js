@@ -36,6 +36,22 @@ import { AuditLog } from "../modules/auditLogs/auditLogs.model.js";
 import { ReportExport } from "../modules/reports/reports.export.model.js";
 import { ReportSchedule } from "../modules/reports/reports.schedule.model.js";
 import { BoostOrder } from "../modules/boostOrders/boostOrders.model.js";
+import { CareExtension } from "../modules/care/care.extension.model.js";
+import { CareStaff } from "../modules/care/care.staff.model.js";
+import { CareSettings } from "../modules/care/care.settings.model.js";
+import { OfferBanner } from "../modules/care/care.offerBanner.model.js";
+import { SavedSearchAlert } from "../modules/care/care.savedSearchAlert.model.js";
+import { NotificationTemplate } from "../modules/care/care.notificationTemplate.model.js";
+import { NriContract } from "../modules/care/care.nriContract.model.js";
+import { CareEscalation } from "../modules/care/care.escalation.model.js";
+import { MonitorHome } from "../modules/monitoring/monitoring.home.model.js";
+import { MonitorDevice } from "../modules/monitoring/monitoring.device.model.js";
+import { MonitorReading } from "../modules/monitoring/monitoring.reading.model.js";
+import { MonitorRange } from "../modules/monitoring/monitoring.range.model.js";
+import { MonitorAlert } from "../modules/monitoring/monitoring.alert.model.js";
+import { OrganicPage } from "../modules/organic/organic.page.model.js";
+import { OrganicBytes } from "../modules/organic/organic.bytes.model.js";
+import { OrganicLeadTag } from "../modules/organic/organic.leadTag.model.js";
 import { Migration } from "./migration.model.js";
 
 export const models = {
@@ -73,6 +89,22 @@ export const models = {
   ReportExport,
   ReportSchedule,
   BoostOrder,
+  CareExtension,
+  CareStaff,
+  CareSettings,
+  OfferBanner,
+  SavedSearchAlert,
+  NotificationTemplate,
+  NriContract,
+  CareEscalation,
+  MonitorHome,
+  MonitorDevice,
+  MonitorReading,
+  MonitorRange,
+  MonitorAlert,
+  OrganicPage,
+  OrganicBytes,
+  OrganicLeadTag,
   Migration
 };
 
@@ -97,5 +129,7 @@ export {
   PropertyImportJob, SearchHistory, Location, BuyEnquiry, Visit, ChatThread, SellRequest, Acquisition,
   SalesDeal, Payment, Document, InteriorLead, SupportTicket, ConversationMessage, Callback, AppFeedback,
   Notification, CommunicationLog, AdminSetting, ContentItem, EditLock, AuditLog, ReportExport,
-  ReportSchedule, BoostOrder, Migration
+  ReportSchedule, BoostOrder, CareExtension, CareStaff, CareSettings, OfferBanner, SavedSearchAlert,
+  NotificationTemplate, NriContract, CareEscalation, MonitorHome, MonitorDevice, MonitorReading,
+  MonitorRange, MonitorAlert, OrganicPage, OrganicBytes, OrganicLeadTag, Migration
 };

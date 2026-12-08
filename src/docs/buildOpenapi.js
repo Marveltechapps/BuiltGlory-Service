@@ -13,6 +13,7 @@ import { swagger as documents } from "../modules/documents/documents.swagger.js"
 import { swagger as editLocks } from "../modules/editLocks/editLocks.swagger.js";
 import { swagger as interiorLeads } from "../modules/interiorLeads/interiorLeads.swagger.js";
 import { swagger as notifications } from "../modules/notifications/notifications.swagger.js";
+import { swagger as organic } from "../modules/organic/organic.swagger.js";
 import { swagger as payments } from "../modules/payments/payments.swagger.js";
 import { swagger as properties } from "../modules/properties/properties.swagger.js";
 import { swagger as reports } from "../modules/reports/reports.swagger.js";
@@ -33,6 +34,7 @@ const moduleSpecs = [
   admins,
   communicationLogs,
   properties,
+  organic,
   buyEnquiries,
   sellRequests,
   acquisitions,

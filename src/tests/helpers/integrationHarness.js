@@ -6,6 +6,7 @@ import { signAccessToken } from "../../middleware/auth.js";
 import { makeReferenceId } from "../../utils/id.js";
 import { Admin } from "../../modules/admins/admins.model.js";
 import { User } from "../../modules/users/users.model.js";
+import { ROLE_PERMISSIONS } from "../../constants/permissions.js";
 import { Property } from "../../modules/properties/properties.model.js";
 import { BuyEnquiry } from "../../modules/buyEnquiries/buyEnquiries.model.js";
 import { SellRequest } from "../../modules/sellRequests/sellRequests.model.js";
@@ -55,7 +56,7 @@ export const seedAdmin = async (overrides = {}) => {
     email: overrides.email || `admin-${Date.now()}@builtglory.test`,
     passwordHash: await bcrypt.hash(overrides.password || "Password123!", 10),
     role: overrides.role || "super_admin",
-    permissions: overrides.permissions || ["properties.read", "properties.write", "properties.publish", "users.read", "users.kyc.review", "users.fema.review", "enquiries.read", "enquiries.write", "acquisitions.read", "acquisitions.write", "sales.read", "sales.write", "support.read", "support.write", "admin.access.manage", "audit.read"],
+    permissions: overrides.permissions || ROLE_PERMISSIONS[overrides.role || "super_admin"] || ROLE_PERMISSIONS.super_admin,
     isActive: overrides.isActive ?? true
   });
   const token = signAccessToken({ sub: String(admin._id), type: "admin", role: admin.role, permissions: admin.permissions });

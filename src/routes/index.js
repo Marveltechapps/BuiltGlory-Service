@@ -27,6 +27,8 @@ import adminSettingsRoutes from "../modules/adminSettings/adminSettings.routes.j
 import editLocksRoutes from "../modules/editLocks/editLocks.routes.js";
 import locationsRoutes from "../modules/locations/locations.routes.js";
 import boostOrdersRoutes from "../modules/boostOrders/boostOrders.routes.js";
+import careRoutes from "../modules/care/care.routes.js";
+import organicRoutes from "../modules/organic/organic.routes.js";
 import { Router } from "express";
 const router = Router();
 router.use(geoRoutes);
@@ -36,6 +38,8 @@ router.use(adminSettingsRoutes);
 router.use(editLocksRoutes);
 router.use(locationsRoutes);
 router.use(boostOrdersRoutes);
+router.use(careRoutes);
+router.use(organicRoutes);
 router.use(authRoutes);
 router.use("/signin", signinRoutes);
 router.use(usersRoutes);

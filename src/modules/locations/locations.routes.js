@@ -6,8 +6,8 @@ import { createSchema, idParam, listSchema, updateSchema } from "./locations.sch
 
 const router = Router();
 
-const toolsRead = ["properties.write", "support.read", "support.write", "admin.access.manage"];
-const toolsWrite = ["properties.write", "support.write", "admin.access.manage"];
+const toolsRead = ["properties.read", "properties.write", "admin.access.manage"];
+const toolsWrite = ["properties.write", "admin.access.manage"];
 
 router.get("/admin/locations", authenticate("admin"), requireAnyPermission(toolsRead), validateZod(listSchema), controller.list);
 router.post("/admin/locations", authenticate("admin"), requireAnyPermission(toolsWrite), validateZod(createSchema), controller.create);

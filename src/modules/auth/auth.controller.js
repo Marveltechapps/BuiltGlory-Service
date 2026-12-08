@@ -27,7 +27,17 @@ export const controller = {
     if (data.user?._id) await writeAuditLog({ actor: { type: "customer", id: data.user._id }, action: "customer.password_login", resourceType: "customer", resourceId: data.user._id, before: null, after: { phone: data.user.phoneNormalized }, req });
     ok(res, data);
   }),
-  setPassword: asyncHandler(async (req, res) => ok(res, await service.setCustomerPassword(req.actor.id, req.body.password))),
+  googleLogin: asyncHandler(async (req, res) => {
+    const data = await service.customerSocialLogin("google", { token: req.body.idToken, nonce: req.body.nonce, deviceId: req.headers["x-device-id"], userAgent: req.headers["user-agent"], ip: req.ip });
+    if (data.user?._id) await writeAuditLog({ actor: { type: "customer", id: data.user._id }, action: "customer.google_login", resourceType: "customer", resourceId: data.user._id, before: null, after: { provider: "google" }, req });
+    ok(res, data);
+  }),
+  appleLogin: asyncHandler(async (req, res) => {
+    const data = await service.customerSocialLogin("apple", { token: req.body.identityToken, nonce: req.body.nonce, name: req.body.name, deviceId: req.headers["x-device-id"], userAgent: req.headers["user-agent"], ip: req.ip });
+    if (data.user?._id) await writeAuditLog({ actor: { type: "customer", id: data.user._id }, action: "customer.apple_login", resourceType: "customer", resourceId: data.user._id, before: null, after: { provider: "apple" }, req });
+    ok(res, data);
+  }),
+  setPassword: asyncHandler(async (req, res) => ok(res, await service.setCustomerPassword(req.actor.id, req.body))),
   forgotPassword: asyncHandler(async (req, res) => ok(res, await service.forgotCustomerPassword({ ...req.body, ip: req.ip }))),
   resetPassword: asyncHandler(async (req, res) => ok(res, await service.resetCustomerPassword(req.body))),
   refresh: asyncHandler(async (req, res) => ok(res, await service.refresh({ ...req.body, deviceId: req.headers["x-device-id"], userAgent: req.headers["user-agent"], ip: req.ip }))),

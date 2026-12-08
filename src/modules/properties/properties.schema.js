@@ -133,6 +133,12 @@ export const schemaDefinition = {
     average: { type: Number, min: 0, max: 5 },
     count: { type: Number, default: 0, min: 0 }
   },
+  /** Listing-level promotional offer shown on cards and detail ("Festive price"). */
+  offer: {
+    label: { type: String, trim: true, maxlength: 80 },
+    price: { type: Number, min: 0 },
+    expiresAt: Date
+  },
 
   metrics: {
     savedCount: { type: Number, default: 0, min: 0 },

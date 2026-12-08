@@ -10,6 +10,8 @@ import { withJobLock } from "../services/jobLock.service.js";
 import { logger } from "../config/logger.js";
 import { service as userService } from "../modules/users/users.service.js";
 import { service as boostOrdersService } from "../modules/boostOrders/boostOrders.service.js";
+import { service as careService } from "../modules/care/care.service.js";
+import { service as monitoringService } from "../modules/monitoring/monitoring.service.js";
 import cron from "node-cron";
 
 const enqueueDualChannelOnce = async ({ key, ...notification }) => {
@@ -119,6 +121,18 @@ export const completeDueAccountDeletions = () =>
 export const syncBoostOrders = () =>
   withJobLock("boost-orders-sync", () => boostOrdersService.expireDueOrders());
 
+export const markMonitorDevicesOffline = () =>
+  withJobLock("monitor-devices-offline", () => monitoringService.markStaleDevicesOffline());
+
+export const evaluateMonitorAlerts = () =>
+  withJobLock("monitor-alerts", () => monitoringService.evaluateAlerts());
+
+export const escalateCareSla = () =>
+  withJobLock("care-sla-escalate", () => careService.runAutoEscalation());
+
+export const sendSavedSearchAlerts = () =>
+  withJobLock("saved-search-alerts", () => careService.runSavedSearchAlerts());
+
 export const runAllJobs = async () => {
   await markOverdueCallbacks();
   await markOverdueSupportTickets();
@@ -130,6 +144,10 @@ export const runAllJobs = async () => {
   await calculateStageAging();
   await completeDueAccountDeletions();
   await syncBoostOrders();
+  await markMonitorDevicesOffline();
+  await evaluateMonitorAlerts();
+  await escalateCareSla();
+  await sendSavedSearchAlerts();
 };
 
 let scheduledTask;

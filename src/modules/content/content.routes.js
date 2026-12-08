@@ -9,8 +9,8 @@ const router = Router();
 router.get("/content", validateZod(publicListSchema), controller.listPublic);
 router.get("/content/:slug", controller.getPublic);
 
-const toolsRead = ["properties.write", "support.read", "support.write", "admin.access.manage"];
-const toolsWrite = ["properties.write", "support.write", "admin.access.manage"];
+const toolsRead = ["content.write", "properties.write", "admin.access.manage"];
+const toolsWrite = ["content.write", "properties.write", "admin.access.manage"];
 router.get("/admin/content", authenticate("admin"), requireAnyPermission(toolsRead), validateZod(listSchema), controller.list);
 router.post("/admin/content", authenticate("admin"), requireAnyPermission(toolsWrite), validateZod(createSchema), controller.create);
 router.patch("/admin/content/reorder", authenticate("admin"), requireAnyPermission(toolsWrite), validateZod(reorderSchema), controller.reorder);

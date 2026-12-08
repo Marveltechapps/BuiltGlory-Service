@@ -24,6 +24,24 @@ const withResolvedType = async (data = {}) => {
   return payload;
 };
 
+/** Merge admin verification input over the stored block; checker identity and timestamps come from the server. */
+const stampVerification = async (id, input, actor) => {
+  const before = await repository.findById(id);
+  const current = before.verification?.toObject?.() || before.verification || {};
+  const now = new Date();
+  const next = { ...current };
+  for (const key of ["title", "legal", "site"]) {
+    if (!input[key]) continue;
+    next[key] = { ...(current[key] || {}), ...input[key], checkedAt: now, checkedBy: actor?.id };
+  }
+  if (input.isVerified !== undefined) {
+    next.isVerified = input.isVerified === true || input.isVerified === "true";
+    next.verifiedAt = next.isVerified ? now : null;
+    next.verifiedBy = next.isVerified ? actor?.id : null;
+  }
+  return next;
+};
+
 const canPublish = (actor) =>
   actor?.role === "super_admin" || actor?.permissions?.includes("*") || actor?.permissions?.includes("properties.publish");
 
@@ -41,7 +59,9 @@ export const service = {
     return baseService.create(payload, actor);
   },
   async update(id, data, actor, req) {
-    return baseService.update(id, await withResolvedType(data), actor, req);
+    const payload = await withResolvedType(data);
+    if (payload.verification) payload.verification = await stampVerification(id, payload.verification, actor);
+    return baseService.update(id, payload, actor, req);
   },
   async transition(id, to, actor, req, extra = {}) {
     if (to === "sold") {

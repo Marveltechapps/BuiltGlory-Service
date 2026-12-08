@@ -24,7 +24,21 @@ const prefixes = {
   reportExports: "BG-RPT",
   reportSchedules: "BG-SCH",
   boostOrders: "BG-BST",
-  locations: "BG-LOC"
+  locations: "BG-LOC",
+  careStaff: "BG-CST",
+  careExtensions: "BG-CEXT",
+  offerBanners: "BG-BAN",
+  nriContracts: "BG-NRI",
+  careEscalations: "BG-CESC",
+  organicPages: "BG-ORG",
+  organicBytes: "BG-OBY",
+  organicLeadTags: "BG-OLT",
+  monitoredHomes: "BG-MH",
+  monitorDevices: "BG-MD",
+  monitorReadings: "BG-MR",
+  monitorAlerts: "BG-MA",
+  savedSearchAlerts: "BG-SSA",
+  notificationTemplates: "BG-NTPL"
 };
 
 export const makeReferenceId = (collection) => {

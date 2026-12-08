@@ -18,6 +18,8 @@ import { collectSubmissionIssues } from "./sellRequests.rules.js";
 import { visitDateTime } from "../../utils/visitTime.js";
 import { Document } from "../documents/documents.model.js";
 import { resolveAddressCoordinates } from "../geo/geo.coordinates.js";
+import { advisorSummaryById } from "../../services/advisor.service.js";
+import { normalizeRegistrationAppointment, offerDeadlineFor } from "../../utils/dealSchedule.js";
 const baseService = createService({ collection: "sellRequests", repository, workflowField: "status", workflowMap: "sellRequestStatus", ownerField: "sellerId" });
 const clean = { isDeleted: { $ne: true } };
 const fallbackRates = {
@@ -403,19 +405,19 @@ export const service = {
     ]);
     const amount = offerAmountFor(sellRequest, acquisition);
     const advisorId = acquisition?.assignedTo || sellRequest.assignedTo;
-    const advisor = advisorId ? await Admin.findById(advisorId).select("name phone").lean() : null;
+    const assignedAdvisor = await advisorSummaryById(advisorId);
     return {
       sellRequest,
       acquisition,
       property,
-      assignedAdvisor: advisor ? { name: advisor.name || null, phone: advisor.phone || null } : null,
+      assignedAdvisor,
       availability: sellRequest.sellerAvailability || [],
       offer: amount ? {
         amount,
         status: ["seller_accepted", "seller_countered"].includes(acquisition?.negotiation?.status)
           ? acquisition.negotiation.status
           : (acquisition?.negotiation?.sellerDecision?.decision || acquisition?.negotiation?.status || acquisition?.stage || sellRequest.status),
-        expiresAt: acquisition?.negotiation?.deadline || null,
+        expiresAt: offerDeadlineFor(acquisition),
         counterAmount: acquisition?.negotiation?.sellerDecision?.counterAmount || acquisition?.negotiation?.counterAmount || null,
         notes: acquisition?.negotiation?.sellerDecision?.notes || acquisition?.negotiation?.notes || null
       } : null,
@@ -458,7 +460,7 @@ export const service = {
         confirmedAt: acquisition?.payout?.sellerConfirmedAt || null
       },
       registration: {
-        appointment: acquisition?.documentation?.registrationAppointment || acquisition?.documentation?.registration || null,
+        appointment: normalizeRegistrationAppointment(acquisition?.documentation?.registrationAppointment || acquisition?.documentation?.registration),
         status: acquisition?.documentation?.registrationStatus || acquisition?.documentation?.status || (acquisition?.stage === "acquired" ? "completed" : "pending"),
         checklist: registrationChecklist(acquisition),
         sellerConfirmedAt: acquisition?.documentation?.sellerConfirmedAt || null,
@@ -675,6 +677,7 @@ export const service = {
       type: kindOf(doc),
       name: doc.fileName || doc.documentType || "Document",
       status: doc.status,
+      rejectionReason: doc.rejectionReason || null,
       createdAt: doc.createdAt,
       url: doc.isPrivate ? null : doc.url || null
     }));
@@ -685,6 +688,7 @@ export const service = {
         type: kindOf(item),
         name: item.name || "Document",
         status: item.status || "uploaded",
+        rejectionReason: item.rejectionReason || null,
         createdAt: sellRequest.updatedAt || null,
         url: item.fileUrl || null
       });

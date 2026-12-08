@@ -8,10 +8,11 @@ import { Admin } from "../admins/admins.model.js";
 import { makeReferenceId } from "../../utils/id.js";
 import { blacklistAccessToken, signAccessToken, signRefreshToken } from "../../middleware/auth.js";
 import { unauthorized, conflict, domainError } from "./auth.error.js";
-import { ROLE_PERMISSIONS } from "../../constants/permissions.js";
+import { ROLE_PERMISSIONS, resolveAdminPermissions } from "../../constants/permissions.js";
 import { enqueueNotification } from "../../services/notification.service.js";
 import { sendOtpViaSmsVendor } from "../../services/smsVendor.service.js";
 import { logger } from "../../config/logger.js";
+import { applySocialIdentity, readSocialLink, resolveSocialSignIn, verifyProviderToken } from "./auth.oauth.service.js";
 const OTP_DIGITS = 6;
 const normalizePhone = (countryCode, phone) => countryCode.replace(/\D/g, "") + phone.replace(/\D/g, "");
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
@@ -138,8 +139,10 @@ const publicSession = (session, actor) => ({
  * P0 (G-01): Plaintext OTP on the user document is removed.
  * Phone OTPs live only in Redis. The legacy verifyStoredUserOtp fallback is gone.
  */
-export const verifyCustomerOtp = async ({ requestId, countryCode = "+91", phone, otp, deviceId, userAgent, ip, purpose = "login" }) => {
+export const verifyCustomerOtp = async ({ requestId, countryCode = "+91", phone, otp, deviceId, userAgent, ip, purpose = "login", socialToken }) => {
   const redis = getRedis();
+  // Read before the OTP is consumed so an expired Google / Apple step does not burn the code.
+  const socialLink = socialToken && purpose === "login" ? readSocialLink(socialToken) : null;
   const phoneNormalized = normalizePhone(countryCode, phone);
   const resolvedRequestId = isPlaceholderRequestId(requestId) ? await redis.get(`otp:latest:${phoneNormalized}`) : requestId;
   const raw = resolvedRequestId ? await redis.get("otp:" + resolvedRequestId) : null;
@@ -172,15 +175,19 @@ export const verifyCustomerOtp = async ({ requestId, countryCode = "+91", phone,
       { phone: `+91 ${phone}` }
     ]
   });
+  // A Google / Apple sign-in that matched a phoneless (email-only) account takes this phone onto that account.
+  if (!user && socialLink?.linkUserId) {
+    const linked = await User.findById(socialLink.linkUserId);
+    if (linked && linked.isActive !== false && !linked.isBlocked && !linked.phoneNormalized) user = linked;
+  }
   if (user) {
     user.phone = `+91 ${phone}`;
     user.phoneNormalized = rec.phoneNormalized;
     user.mobileNumber = phone;
     user.isVerified = true;
     user.lastLoginAt = new Date();
-    await user.save();
   } else {
-    user = await User.create({
+    user = new User({
       referenceId: makeReferenceId("users"),
       phone: `+91 ${phone}`,
       phoneNormalized: rec.phoneNormalized,
@@ -192,17 +199,20 @@ export const verifyCustomerOtp = async ({ requestId, countryCode = "+91", phone,
       lastLoginAt: new Date()
     });
   }
-  logger.info({ event: "customer_otp_verified", userId: String(user._id), phoneNormalized: rec.phoneNormalized });
+  if (socialLink) await applySocialIdentity(user, socialLink);
+  await user.save();
+  logger.info({ event: "customer_otp_verified", userId: String(user._id), phoneNormalized: rec.phoneNormalized, linkedProvider: socialLink?.provider || null });
   return issueSession({ id: user._id, type: "customer", role: user.role, userType: user.userType }, { user }, { deviceId, userAgent, ip });
 };
 export const adminLogin = async ({ email, password, deviceId, userAgent, ip }) => {
   const admin = await Admin.findOne({ email: email.toLowerCase(), isActive: true }).select("+passwordHash");
   if (!admin || !(await bcrypt.compare(password, admin.passwordHash))) throw unauthorized("Invalid credentials.");
-  admin.permissions = admin.permissions?.length ? admin.permissions : ROLE_PERMISSIONS[admin.role] || [];
+  admin.permissions = resolveAdminPermissions(admin);
   admin.lastLoginAt = new Date();
   await admin.save();
   const adminPayload = admin.toObject();
   delete adminPayload.passwordHash;
+  adminPayload.permissions = admin.permissions;
   return issueSession({ id: admin._id, type: "admin", role: admin.role, permissions: admin.permissions }, { admin: adminPayload }, { deviceId, userAgent, ip });
 };
 export const issueSession = async (payload, data, metadata = {}) => {
@@ -312,6 +322,7 @@ const findCustomerByIdentifier = (identifier) => {
 
 const publicCustomer = (user) => {
   const payload = user.toObject();
+  payload.hasPassword = Boolean(payload.passwordHash);
   delete payload.passwordHash;
   return payload;
 };
@@ -325,14 +336,37 @@ export const customerPasswordLogin = async ({ identifier, password, deviceId, us
   return issueSession({ id: user._id, type: "customer", role: user.role, userType: user.userType }, { user: publicCustomer(user) }, { deviceId, userAgent, ip });
 };
 
-export const setCustomerPassword = async (userId, password) => {
+/** Google / Apple: a session for a linked account with a phone, else `{ needsPhoneVerification, socialToken, profile }`. */
+export const customerSocialLogin = async (provider, { token, nonce, name, deviceId, userAgent, ip }) => {
+  const identity = await verifyProviderToken(provider, token, { nonce });
+  const result = await resolveSocialSignIn(identity, { name });
+  if (!result.user) return result;
+  const { user } = result;
+  return issueSession({ id: user._id, type: "customer", role: user.role, userType: user.userType }, { user: publicCustomer(user) }, { deviceId, userAgent, ip });
+};
+
+export const setCustomerPassword = async (userId, input) => {
+  const password = typeof input === "string" ? input : input?.password;
+  const currentPassword = typeof input === "string" ? "" : String(input?.currentPassword || "");
   assertStrongPassword(password);
   const user = await User.findById(userId).select("+passwordHash");
   if (!user || !user.isActive || user.isBlocked) throw unauthorized("Customer account unavailable.");
+  if (user.passwordHash) {
+    if (!currentPassword) {
+      throw domainError("Enter your current password.", [
+        { field: "currentPassword", message: "Enter your current password." }
+      ]);
+    }
+    if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      throw domainError("Current password is incorrect.", [
+        { field: "currentPassword", message: "Current password is incorrect." }
+      ]);
+    }
+  }
   user.passwordHash = await bcrypt.hash(password, 10);
   user.passwordUpdatedAt = new Date();
   await user.save();
-  return { updated: true };
+  return { updated: true, hasPassword: true };
 };
 
 export const forgotCustomerPassword = async (input) => {

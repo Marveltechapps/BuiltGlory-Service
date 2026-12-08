@@ -71,11 +71,11 @@ describe("architecture", () => {
   test("HTTP pipeline keeps security middleware ahead of routers", () => {
     const app = read("app.js");
     const order = [
+      "app.use(helmet())",
+      "app.use(cors(",
       "app.use(requestContext)",
       "app.use(requestLogger)",
-      "app.use(helmet())",
       "app.use(compression())",
-      "app.use(cors(",
       "app.use(cookieParser())",
       "app.use(mongoSanitize)",
       "app.use(generalLimiter)",

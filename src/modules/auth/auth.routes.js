@@ -9,6 +9,8 @@ import {
   adminLoginSchema,
   refreshSchema,
   passwordLoginSchema,
+  googleLoginSchema,
+  appleLoginSchema,
   setPasswordSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
@@ -21,6 +23,8 @@ const router = Router();
 router.post("/auth/customer/otp/send", otpLimiter, validateZod(sendOtpSchema), controller.sendOtp);
 router.post("/auth/customer/otp/verify", otpLimiter, validateZod(verifyOtpSchema), controller.verifyOtp);
 router.post("/auth/customer/password/login", authLimiter, validateZod(passwordLoginSchema), controller.passwordLogin);
+router.post("/auth/customer/oauth/google", authLimiter, validateZod(googleLoginSchema), controller.googleLogin);
+router.post("/auth/customer/oauth/apple", authLimiter, validateZod(appleLoginSchema), controller.appleLogin);
 router.put("/me/password", authenticate("customer"), validateZod(setPasswordSchema), controller.setPassword);
 router.post("/auth/customer/password/forgot", otpLimiter, validateZod(forgotPasswordSchema), controller.forgotPassword);
 router.post("/auth/customer/password/reset", otpLimiter, validateZod(resetPasswordSchema), controller.resetPassword);

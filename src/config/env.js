@@ -64,6 +64,10 @@ const schema = z
     AWS_S3_BUCKET: z.string().default(""),
     AWS_ACCESS_KEY_ID: z.string().default(""),
     AWS_SECRET_ACCESS_KEY: z.string().default(""),
+    /** "local" stores uploads on disk and serves them from /local-uploads (development and E2E only). */
+    STORAGE_DRIVER: z.enum(["s3", "local"]).default("s3"),
+    LOCAL_STORAGE_DIR: z.string().default(".local-uploads"),
+    LOCAL_STORAGE_PUBLIC_URL: z.string().default(""),
     RAZORPAY_KEY_ID: z.string().default(""),
     RAZORPAY_KEY_SECRET: z.string().default(""),
     RAZORPAY_WEBHOOK_SECRET: z.string().default(""),
@@ -109,7 +113,15 @@ const schema = z
     APP_PUBLIC_URL: z.string().default(""),
     ANDROID_APPLICATION_ID: z.string().default("com.builtglory.builtglory"),
     ANDROID_SHA256_CERT_FINGERPRINTS: z.string().default(""),
-    IOS_APP_ID: z.string().default("com.builtglory.builtglory")
+    IOS_APP_ID: z.string().default("com.builtglory.builtglory"),
+    /** Comma-separated OAuth client IDs accepted as the ID-token audience (web, Android, iOS). Empty disables Google sign-in. */
+    GOOGLE_CLIENT_IDS: z.string().default(""),
+    /** Comma-separated Apple Services ID (web) and bundle ID (iOS). Empty disables Apple sign-in. */
+    APPLE_CLIENT_IDS: z.string().default(""),
+    GOOGLE_JWKS_URL: z.string().url().default("https://www.googleapis.com/oauth2/v3/certs"),
+    APPLE_JWKS_URL: z.string().url().default("https://appleid.apple.com/auth/keys"),
+    /** Minutes a Google/Apple sign-in waits for phone verification before it must be repeated. */
+    SOCIAL_LINK_TTL_MINUTES: intFromEnv(15, 5, 60)
   })
   .passthrough()
   .superRefine((data, ctx) => {
@@ -183,6 +195,9 @@ const schema = z
             message: "Gmail SMTP is not reliable in production (WebLoginRequired). Use EMAIL_TRANSPORT=ses"
           });
         }
+      }
+      if ((data.NODE_ENV === "production" || data.NODE_ENV === "staging") && data.STORAGE_DRIVER === "local") {
+        ctx.addIssue({ code: "custom", path: ["STORAGE_DRIVER"], message: "STORAGE_DRIVER=local is for development and E2E only; use s3" });
       }
       if (data.NODE_ENV === "production" && /^arn:aws:s3:::/i.test(String(data.AWS_S3_BUCKET || ""))) {
         ctx.addIssue({ code: "custom", path: ["AWS_S3_BUCKET"], message: "AWS_S3_BUCKET must be the bucket name, not an ARN" });

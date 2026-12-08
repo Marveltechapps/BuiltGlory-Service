@@ -96,12 +96,30 @@ export const notifyLifecycle = async ({ collection, action, doc, to }) => {
   const event = notificationEventFor(collection, action, to) || workflow?.event;
   const userId = ownerForNotification(doc);
   if (!event || !userId) return;
+  const variables = {
+    name: doc.buyerSnapshot?.name || doc.sellerSnapshot?.name || doc.userSnapshot?.name || "",
+    property: doc.propertySnapshot?.title || doc.propertyTitle || doc.title || "",
+    amount: doc.builtgloryOffer || doc.agreedPrice || doc.amount || doc.price || "",
+    referenceId: doc.referenceId || ""
+  };
+  let title = workflow?.title;
+  let message = workflow?.message || workflow?.body;
+  try {
+    const { applyCareNotificationTemplate } = await import("./careNotification.service.js");
+    const overlay = await applyCareNotificationTemplate(event, variables);
+    if (overlay) {
+      if (overlay.title) title = overlay.title;
+      if (overlay.body) message = overlay.body;
+    }
+  } catch {
+    /* care templates are optional; keep workflow copy */
+  }
   const payload = {
     referenceId: doc.referenceId,
     status: to || doc.status || doc.stage,
-    title: workflow?.title,
-    message: workflow?.message,
-    body: workflow?.message || workflow?.body,
+    title,
+    message,
+    body: message,
     notificationType: workflow?.notificationType,
     type: workflow?.notificationType,
     screen: workflow?.screen,
@@ -126,8 +144,8 @@ export const notifyLifecycle = async ({ collection, action, doc, to }) => {
     templateId: event,
     payload,
     dedupeKey: workflow?.dedupeKey,
-    title: workflow?.title,
-    message: workflow?.message || workflow?.body,
+    title,
+    message,
     notificationType: workflow?.notificationType,
     listingId: workflow?.listingId,
     enquiryId: workflow?.enquiryId,

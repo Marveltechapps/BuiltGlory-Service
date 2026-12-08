@@ -4,6 +4,7 @@ import { Visit } from "../visits/visits.model.js";
 import { SellRequest } from "../sellRequests/sellRequests.model.js";
 import { Acquisition } from "../acquisitions/acquisitions.model.js";
 import { User } from "../users/users.model.js";
+import { Property } from "../properties/properties.model.js";
 import { getPagination, paginationMeta } from "../../utils/pagination.js";
 import { buyerProgressPercent, sellerDealLabel, sellerHasDeal, sellerProgressPercent } from "../../services/customerProgress.service.js";
 
@@ -39,6 +40,9 @@ export const listCustomerDeals = async (actor, query = {}) => {
     enquiryIds.length ? Visit.find({ enquiryId: { $in: enquiryIds }, ...clean }).lean() : []
   ]);
   const enquiryById = new Map(enquiries.map((enquiry) => [String(enquiry._id), enquiry]));
+  const propertyIds = deals.map((deal) => deal.propertyId).filter(Boolean);
+  const properties = propertyIds.length ? await Property.find({ _id: { $in: propertyIds } }).select("media.coverPhoto media.photos").lean() : [];
+  const propertyCover = new Map(properties.map((property) => [String(property._id), property.media?.coverPhoto || property.media?.photos?.[0] || null]));
   const visitsByEnquiry = visits.reduce((map, visit) => {
     const key = String(visit.enquiryId);
     map.set(key, [...(map.get(key) || []), visit]);
@@ -53,6 +57,7 @@ export const listCustomerDeals = async (actor, query = {}) => {
       id: String(deal._id),
       title: deal.propertySnapshot?.title || enquiry?.propertySnapshot?.title || "Property",
       price: deal.financials?.agreedPrice || deal.financials?.offeredPrice || enquiry?.propertySnapshot?.price || null,
+      coverPhoto: deal.propertySnapshot?.photos?.[0] || enquiry?.propertySnapshot?.coverPhoto || propertyCover.get(String(deal.propertyId)) || null,
       stage: deal.stage,
       stageLabel: dealStageLabels[deal.stage] || deal.stage,
       progressPercent: buyerProgressPercent({ enquiry, visits: linkedVisits, deal, kycStatus: user?.kycStatus }),
@@ -81,6 +86,7 @@ export const listCustomerDeals = async (actor, query = {}) => {
       id: String(sellRequest._id),
       title: sellRequest.propertyTitle || "Listing",
       price: amount || sellRequest.askingPrice || null,
+      coverPhoto: sellRequest.photos?.[0] || null,
       stage: acquisition?.stage || sellRequest.status,
       stageLabel: sellerDealLabel(sellRequest, acquisition),
       progressPercent: sellerProgressPercent({ sellRequest, acquisition, offer: amount ? { amount } : null }),

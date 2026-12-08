@@ -172,8 +172,19 @@ const deleteReplacedProfilePhoto = async ({ userId, oldUrl, newUrl, actor }) => 
   );
 };
 
+/** Tells clients whether this account can sign in with a password, without returning the hash. */
+export async function attachPasswordFlag(user) {
+  const id = user?._id || user?.id;
+  const secret = id ? await User.findById(id).select("+passwordHash passwordUpdatedAt") : null;
+  const plain = user?.toJSON ? user.toJSON() : { ...(user || {}) };
+  plain.hasPassword = Boolean(secret?.passwordHash || secret?.passwordUpdatedAt);
+  delete plain.passwordHash;
+  return plain;
+}
+
 export const service = {
   ...baseService,
+  attachPasswordFlag,
   async update(id, data, actor, req) {
     const customerPatch = {};
     for (const field of CUSTOMER_PATCH_FIELDS) {

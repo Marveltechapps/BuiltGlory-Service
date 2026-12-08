@@ -7,12 +7,15 @@ import { PropertyImportJob } from "./properties.importJob.model.js";
 import { Property } from "./properties.model.js";
 import { bulkTemplateFields, FEATURED_LIMIT, importJobQuery, importJobPopulate, parseBulkRows, validateBulkRows, mapBulkRowToProperty, propertyToTemplateRow, mapPropertyQuery } from "./properties.bulkImport.js";
 import { hasCoordinates, resolveAddressCoordinates } from "../geo/geo.coordinates.js";
+import { advisorSummaryById } from "../../services/advisor.service.js";
 
 // Reserved and sold units are not offered as available catalogue results.
 const PUBLIC_STATUSES = ["available", "under_construction"];
 /** Public detail may also open sold listings (recently-sold / sold-out deep links). Save still excludes sold. */
 const PUBLIC_DETAIL_STATUSES = [...PUBLIC_STATUSES, "sold"];
 const publicPropertySelect = "-savedByUsers -assignedTo -sourceSheet -acquisitionId -deletedBy";
+/** Detail loads assignedTo only to build assignedAdvisor; toPublicProperty strips the raw id. */
+const publicDetailSelect = "-savedByUsers -sourceSheet -acquisitionId -deletedBy";
 const toPublicProperty = (doc) => {
   if (!doc) return doc;
   const plain = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
@@ -21,6 +24,18 @@ const toPublicProperty = (doc) => {
   delete plain.sourceSheet;
   delete plain.acquisitionId;
   delete plain.deletedBy;
+  if (plain.verification) {
+    const { verifiedBy: _verifiedBy, ...verification } = plain.verification;
+    for (const key of ["title", "legal", "site"]) {
+      if (verification[key]) {
+        const { checkedBy: _checkedBy, ...check } = verification[key];
+        verification[key] = check;
+      }
+    }
+    plain.verification = verification;
+  }
+  plain.isVerified = Boolean(plain.verification?.isVerified);
+  if (!plain.offer?.label || (plain.offer.expiresAt && new Date(plain.offer.expiresAt) <= new Date())) plain.offer = null;
   return plain;
 };
 
@@ -58,11 +73,12 @@ export const controller = {
   }),
   getPropertiesById: asyncHandler(async (req, res) => {
     const { Property } = await import("./properties.model.js");
-    const data = await Property.findOne({ _id: req.params.propertyId, status: { $in: PUBLIC_DETAIL_STATUSES }, isVisibleOnApp: { $ne: false }, isDeleted: { $ne: true } }).select(publicPropertySelect);
+    const data = await Property.findOne({ _id: req.params.propertyId, status: { $in: PUBLIC_DETAIL_STATUSES }, isVisibleOnApp: { $ne: false }, isDeleted: { $ne: true } }).select(publicDetailSelect);
     if (!data) throw notFound("Property not found.");
     const { incrementPropertyDailyStat } = await import("./properties.dailyStats.service.js");
     await incrementPropertyDailyStat(data._id, "views");
-    res.json({ data: await withMapPoint(data), meta: { requestId: res.locals.requestId } });
+    const assignedAdvisor = await advisorSummaryById(data.assignedTo);
+    res.json({ data: { ...(await withMapPoint(data)), assignedAdvisor }, meta: { requestId: res.locals.requestId } });
   }),
   createPropertiesSave: asyncHandler(async (req, res) => {
     const { Property } = await import("./properties.model.js");
@@ -202,18 +218,28 @@ export const controller = {
     const { Property } = await import("./properties.model.js");
     const property = await Property.findOne({ _id: req.params.propertyId, isDeleted: { $ne: true } });
     if (!property) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Property not found.", details: [] }, meta: { requestId: res.locals.requestId } });
+    const kind = String(req.body.documentType || "photo");
     const documents = [];
     for (const file of req.files || []) {
-      documents.push(await documentService.createFromMultipart({ file, body: { ownerType: "property", ownerId: property._id, purpose: "property_media", documentType: req.body.documentType || "photo" } }, req.actor));
+      documents.push(await documentService.createFromMultipart({ file, body: { ownerType: "property", ownerId: property._id, purpose: "property_media", documentType: kind } }, req.actor));
     }
-    const urls = documents.filter((doc) => doc.scanStatus === "clean" && doc.status === "verified").map((doc) => doc.url).filter(Boolean);
+    // A clean multipart upload is stored as status "uploaded", not "verified".
+    const usable = documents.filter((doc) => doc.url && doc.scanStatus === "clean" && ["uploaded", "verified"].includes(doc.status));
+    const urls = usable.map((doc) => doc.url);
     if (urls.length) {
       property.media = property.media || {};
-      property.media.photos = [...(property.media.photos || []), ...urls];
-      if (!property.media.coverPhoto) property.media.coverPhoto = urls[0];
+      if (kind === "drone_image") property.media.droneImageUrl = urls[0];
+      else if (kind === "floor_plan") property.media.floorPlanUrl = urls[0];
+      else {
+        property.media.photos = [...(property.media.photos || []), ...urls];
+        property.media.photoDocumentIds = [...(property.media.photoDocumentIds || []), ...usable.map((doc) => doc._id)];
+        if (!property.media.coverPhoto) property.media.coverPhoto = urls[0];
+      }
+      property.markModified("media");
       await property.save();
     }
-    res.status(201).json({ data: { property, documents, pendingReview: documents.filter((doc) => doc.scanStatus !== "clean" || doc.status !== "verified").length }, meta: { requestId: res.locals.requestId } });
+    const pendingReview = documents.filter((doc) => !(doc.url && doc.scanStatus === "clean" && ["uploaded", "verified"].includes(doc.status))).length;
+    res.status(201).json({ data: { property, documents, pendingReview }, meta: { requestId: res.locals.requestId } });
   }),
   createAdminPropertiesBulkUpload: asyncHandler(async (req, res) => {
     const rows = await parseBulkRows(req.file);

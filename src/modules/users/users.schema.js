@@ -76,6 +76,11 @@ export const schemaDefinition = {
   emailVerifiedAt: Date,
   passwordHash: { type: String, select: false },
   passwordUpdatedAt: Date,
+  /** Linked Google / Apple sign-in identities (`sub` is the provider's stable user id). */
+  authProviders: {
+    google: { sub: { type: String, trim: true }, email: { type: String, lowercase: true, trim: true }, linkedAt: Date },
+    apple: { sub: { type: String, trim: true }, email: { type: String, lowercase: true, trim: true }, linkedAt: Date }
+  },
 
   preferences: { language: { type: String, enum: APP_LANGUAGES, default: "en" } },
   privacy: {
@@ -190,6 +195,8 @@ export const configureSchema = (schema) => {
   schema.index({ phoneNormalized: 1 }, { unique: true, partialFilterExpression: { phoneNormalized: { $type: "string" } } });
   schema.index({ mobileNumber: 1 }, { unique: true, partialFilterExpression: { mobileNumber: { $type: "string" } } });
   schema.index({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: "string" } } });
+  schema.index({ "authProviders.google.sub": 1 }, { unique: true, partialFilterExpression: { "authProviders.google.sub": { $type: "string" } } });
+  schema.index({ "authProviders.apple.sub": 1 }, { unique: true, partialFilterExpression: { "authProviders.apple.sub": { $type: "string" } } });
 
   schema.index({ role: 1, userType: 1, kycStatus: 1 });
   schema.index({ isBlocked: 1, isActive: 1 });
@@ -248,6 +255,11 @@ export const configureSchema = (schema) => {
     transform: (_doc, ret) => {
       delete ret.otp;
       delete ret.otpExpiry;
+      if (Object.prototype.hasOwnProperty.call(ret, "passwordHash")) {
+        ret.hasPassword = Boolean(ret.passwordHash);
+      } else if (typeof ret.hasPassword !== "boolean") {
+        ret.hasPassword = Boolean(ret.passwordUpdatedAt);
+      }
       delete ret.passwordHash;
       if (ret.notificationPreferences) delete ret.notificationPreferences.unsubscribeToken;
       return ret;

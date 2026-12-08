@@ -638,6 +638,10 @@ export const openapi = {
                     "type": "string",
                     "pattern": "^\\d{6}$",
                     "example": "123456"
+                  },
+                  "socialToken": {
+                    "type": "string",
+                    "description": "From a Google / Apple sign-in that returned needsPhoneVerification; links that identity to this phone's account."
                   }
                 }
               }
@@ -667,6 +671,265 @@ export const openapi = {
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "The Google / Apple identity is linked to another account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "error": {
+                        "code": "ERROR",
+                        "message": "Request failed",
+                        "details": []
+                      },
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/customer/oauth/google": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign in with a Google ID token",
+        "description": "Verifies the ID token against Google's keys (audience must be one of GOOGLE_CLIENT_IDS). Returns a customer session when the identity belongs to an account with a verified phone; otherwise { needsPhoneVerification, socialToken, expiresInSeconds, profile } — send the OTP, then pass socialToken to /auth/customer/otp/verify.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idToken"
+                ],
+                "properties": {
+                  "idToken": {
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "description": "Raw nonce given to Google; required when the token carries one"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Customer session, or phone verification required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Token already used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "error": {
+                        "code": "ERROR",
+                        "message": "Request failed",
+                        "details": []
+                      },
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Google sign-in not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "error": {
+                        "code": "ERROR",
+                        "message": "Request failed",
+                        "details": []
+                      },
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/customer/oauth/apple": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign in with an Apple identity token",
+        "description": "Same flow as Google; audience must be one of APPLE_CLIENT_IDS. Apple sends the user's name only on first authorization, so forward it in `name`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "identityToken"
+                ],
+                "properties": {
+                  "identityToken": {
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "description": "Raw nonce; the token may hold it raw (web) or SHA-256 hashed (iOS)"
+                  },
+                  "name": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "firstName": {
+                            "type": "string"
+                          },
+                          "lastName": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Customer session, or phone verification required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Token already used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "error": {
+                        "code": "ERROR",
+                        "message": "Request failed",
+                        "details": []
+                      },
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Apple sign-in not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "error": {
+                        "code": "ERROR",
+                        "message": "Request failed",
+                        "details": []
+                      },
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -2016,7 +2279,7 @@ export const openapi = {
         "tags": [
           "Property"
         ],
-        "summary": "Get properties by id",
+        "summary": "Get public property: includes isVerified (boolean), verification checks (no admin ids) and offer {label, price, expiresAt} or null when absent/expired, assignedAdvisor {name, phone, rating, ratingCount} or null",
         "responses": {
           "200": {
             "description": "OK",
@@ -2109,6 +2372,120 @@ export const openapi = {
                   "default": {
                     "value": {
                       "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/properties/{propertyId}": {
+      "patch": {
+        "tags": [
+          "Property"
+        ],
+        "summary": "Update a property; supports offer and verification stamping",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "offer": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "label"
+                        ],
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "maxLength": 80
+                          },
+                          "price": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "verification": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "isVerified": {
+                        "type": "boolean"
+                      },
+                      "title": {
+                        "$ref": "#/components/schemas/VerificationCheckInput"
+                      },
+                      "legal": {
+                        "$ref": "#/components/schemas/VerificationCheckInput"
+                      },
+                      "site": {
+                        "$ref": "#/components/schemas/VerificationCheckInput"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "error": {
+                        "code": "ERROR",
+                        "message": "Request failed",
+                        "details": []
+                      },
                       "meta": {
                         "requestId": "req_example"
                       }
@@ -2250,6 +2627,68 @@ export const openapi = {
                         "message": "Request failed",
                         "details": []
                       },
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/organic/page": {
+      "get": {
+        "tags": [
+          "Organic"
+        ],
+        "summary": "Public published Organic page: { content, version, publishedAt } (empty content until first publish)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/organic/bytes": {
+      "get": {
+        "tags": [
+          "Organic"
+        ],
+        "summary": "Public Builtglory Bytes panels (five keys, defaults until edited)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "data": {},
                       "meta": {
                         "requestId": "req_example"
                       }
@@ -2418,6 +2857,166 @@ export const openapi = {
                   "default": {
                     "value": {
                       "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/buy-enquiries/{enquiryId}/cancel": {
+      "post": {
+        "tags": [
+          "BuyEnquiry"
+        ],
+        "summary": "Cancel own enquiry with an optional reason",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "422": {
+            "description": "Active deal already started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "error": {
+                        "code": "ERROR",
+                        "message": "Request failed",
+                        "details": []
+                      },
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/buy-enquiries/{enquiryId}/nri": {
+      "patch": {
+        "tags": [
+          "BuyEnquiry"
+        ],
+        "summary": "Save the NRI plan on own enquiry (merged with existing values)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "plan": {
+                    "type": "string",
+                    "enum": [
+                      "self",
+                      "maintain"
+                    ]
+                  },
+                  "country": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "services": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Enquiry with nri {plan,country,services,planUpdatedAt} and propertySnapshot.coverPhoto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "description": "Not found or not owned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "error": {
+                        "code": "ERROR",
+                        "message": "Request failed",
+                        "details": []
+                      },
                       "meta": {
                         "requestId": "req_example"
                       }
@@ -3100,6 +3699,36 @@ export const openapi = {
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/visits": {
+      "get": {
+        "tags": [
+          "Visit"
+        ],
+        "summary": "List own visits; rows include propertySnapshot {title, location, price, coverPhoto}, sellerDisplayName and assignedAdvisor {name, phone, rating, ratingCount}",
         "responses": {
           "200": {
             "description": "OK",
@@ -3952,6 +4581,86 @@ export const openapi = {
                   "default": {
                     "value": {
                       "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/support/tickets/{ticketId}/responses": {
+      "post": {
+        "tags": [
+          "SupportTicket"
+        ],
+        "summary": "Reply to own ticket; { resolve: true } without a message marks it resolved",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "maxLength": 5000
+                  },
+                  "resolve": {
+                    "type": "boolean"
+                  },
+                  "clientMessageId": {
+                    "type": "string"
+                  }
+                },
+                "description": "message is required unless resolve is true"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "data": {},
+                      "meta": {
+                        "requestId": "req_example"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "examples": {
+                  "default": {
+                    "value": {
+                      "error": {
+                        "code": "ERROR",
+                        "message": "Request failed",
+                        "details": []
+                      },
                       "meta": {
                         "requestId": "req_example"
                       }
@@ -5176,6 +5885,30 @@ export const openapi = {
       }
     },
     "schemas": {
+      "VerificationCheckInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "passed",
+              "failed"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          }
+        }
+      },
       "Meta": {
         "type": "object",
         "properties": {

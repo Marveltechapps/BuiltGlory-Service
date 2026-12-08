@@ -45,10 +45,12 @@ export const liveChatStartSchema = z.object({
 
 export const responseSchema = z.object({
   "body": z.object({
-    "message": z.string().max(5000),
+    "message": z.string().max(5000).optional(),
     "clientMessageId": z.string().max(120).optional(),
     "resolve": z.coerce.boolean().optional()
-  }).strict().optional(),
+  }).strict()
+    .refine((o) => o.resolve === true || Boolean(String(o.message || "").trim()), { message: "Message is required unless resolve is true.", path: ["message"] })
+    .optional(),
   "params": z.object({
 
   }).passthrough().optional()

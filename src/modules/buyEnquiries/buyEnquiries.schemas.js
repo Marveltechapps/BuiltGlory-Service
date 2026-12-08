@@ -2,6 +2,26 @@ import { z } from "zod";
 
 /** Auto-generated from buyEnquiries.validation.js (Joi → Zod). Review nested refinements as needed. */
 
+const nriInput = z.object({
+  "plan": z.enum(["self", "maintain"]),
+  "country": z.string().trim().max(80).optional(),
+  "services": z.array(z.string().trim().min(1).max(80)).max(20).optional()
+}).strict();
+
+export const nriUpdateSchema = z.object({
+  "body": z.object({
+    "plan": z.enum(["self", "maintain"]).optional(),
+    "country": z.string().trim().max(80).optional(),
+    "services": z.array(z.string().trim().min(1).max(80)).max(20).optional()
+  }).strict().refine((o) => Object.keys(o || {}).length >= 1, { message: "Send plan, country, or services." })
+}).passthrough();
+
+export const cancelSchema = z.object({
+  "body": z.object({
+    "reason": z.union([z.string().trim().max(500).nullable(), z.literal("")]).optional()
+  }).passthrough().optional()
+}).passthrough();
+
 export const createSchema = z.object({
   "body": z.object({
     "propertyId": z.string().regex(/^[a-fA-F0-9]{24}$/),
@@ -11,7 +31,8 @@ export const createSchema = z.object({
     "preferredVisitTime": z.union([z.enum(["tomorrow_morning", "tomorrow_afternoon", "this_weekend_morning", "this_weekend_afternoon", "custom"]), z.null()]).nullable().optional(),
     "preferredVisitDate": z.coerce.date().nullable().optional(),
     "preferredVisitTimeSlot": z.union([z.string().max(80).nullable(), z.literal("")]).optional(),
-    "additionalMessage": z.union([z.string().max(1000).nullable(), z.literal("")]).optional()
+    "additionalMessage": z.union([z.string().max(1000).nullable(), z.literal("")]).optional(),
+    "nri": nriInput.optional()
   }).strict().optional()
 }).passthrough().passthrough();
 

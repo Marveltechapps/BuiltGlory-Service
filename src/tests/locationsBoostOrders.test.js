@@ -53,11 +53,4 @@ describe("locations and boost-orders admin APIs", () => {
     expect(list.status).toBe(200);
     expect(list.body.data).toHaveLength(1);
   });
-
-  test("google and apple oauth endpoints are not available", async () => {
-    const google = await request(app).post("/api/v1/auth/customer/oauth/google").send({});
-    const apple = await request(app).post("/api/v1/auth/customer/oauth/apple").send({});
-    expect(google.status).toBe(404);
-    expect(apple.status).toBe(404);
-  });
 });

@@ -163,6 +163,7 @@ export const service = {
   },
 
   async addResponse(id, data, actor, req, options = {}) {
+    if (data.resolve === true && !String(data.message ?? "").trim()) return this.resolveWithoutMessage(id, actor, req);
     const message = sanitizeMessage(data.message);
     const clientMessageId =
       typeof data.clientMessageId === "string" && data.clientMessageId.trim()
@@ -281,6 +282,24 @@ export const service = {
         : { responses, unreadAgentCount: 0 };
 
     return baseService.update(id, patch, actor);
+  },
+
+  /** "Mark as resolved" with no reply text: records a system line and sets status resolved. */
+  async resolveWithoutMessage(id, actor, req) {
+    const before = await this.get(id, actor);
+    if (before.status === "resolved") return before;
+    if (before.status === "closed") throw domainError("This chat is closed. Reopen it to change its status.");
+    const now = new Date();
+    const note = actor?.type === "customer" ? "Marked as resolved by customer." : "Marked as resolved.";
+    return baseService.update(
+      id,
+      {
+        $push: { responses: { message: note, responderType: "system", responderId: actor?.id, createdAt: now } },
+        $set: { status: "resolved", lastMessage: note, lastMessageAt: now }
+      },
+      actor,
+      req
+    );
   },
 
   async closeChat(id, actor, req) {

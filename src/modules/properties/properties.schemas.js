@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { booleanish } from "../../utils/zodHelpers.js";
 
+const verificationCheckInput = z.object({
+  "status": z.enum(["pending", "passed", "failed"]),
+  "notes": z.union([z.string().max(1000).nullable(), z.literal("")]).optional()
+}).strict();
+
 /** Auto-generated from properties.validation.js (Joi → Zod). Review nested refinements as needed. */
 
 export const createSchema = z.object({
@@ -139,7 +144,21 @@ export const updateSchema = z.object({
     "highlights": z.array(z.string()).optional(),
     "assignedTo": z.string().regex(/^[a-fA-F0-9]{24}$/).optional(),
     "launchDate": z.coerce.date().nullable().optional(),
-    "possessionDate": z.coerce.date().nullable().optional()
+    "possessionDate": z.coerce.date().nullable().optional(),
+    "offer": z.union([
+      z.object({
+        "label": z.string().trim().min(1).max(80),
+        "price": z.coerce.number().positive().optional(),
+        "expiresAt": z.coerce.date().nullable().optional()
+      }).strict(),
+      z.null()
+    ]).optional(),
+    "verification": z.object({
+      "isVerified": booleanish.optional(),
+      "title": verificationCheckInput.optional(),
+      "legal": verificationCheckInput.optional(),
+      "site": verificationCheckInput.optional()
+    }).strict().optional()
   }).strict().refine((o) => Object.keys(o || {}).length >= 1, { message: "Object must have at least 1 key(s)" }).optional(),
   "params": z.object({
 

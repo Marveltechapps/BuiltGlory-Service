@@ -9,4 +9,4 @@ export class AuthError extends AppError {
   }
 }
 
-export const { badRequest, unauthorized, forbidden, notFound, conflict, domainError } = createErrorHelpers(AuthError);
+export const { badRequest, unauthorized, forbidden, notFound, conflict, domainError, serviceUnavailable } = createErrorHelpers(AuthError);

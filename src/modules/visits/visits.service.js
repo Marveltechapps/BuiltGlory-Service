@@ -9,6 +9,8 @@ import { SellRequest } from "../sellRequests/sellRequests.model.js";
 import { domainError } from "./visits.error.js";
 import { visitDateTime } from "../../utils/visitTime.js";
 import { getPagination, paginationMeta } from "../../utils/pagination.js";
+import { advisorSummariesByIds } from "../../services/advisor.service.js";
+const SELLER_DISPLAY_NAME = "Builtglory";
 const baseService = createService({ collection: "visits", repository, workflowField: "status", workflowMap: "visitStatus", ownerField: "buyerId" });
 const ACTIVE_SLOT_STATUSES = ["scheduled", "confirmed", "rescheduled"];
 const SLOT_CAPACITY = 1;
@@ -81,9 +83,11 @@ export const service = {
       Visit.countDocuments(filter)
     ]);
     const properties = visits.length
-      ? await Property.find({ _id: { $in: visits.map((visit) => visit.propertyId) } }).select("title price address").lean()
+      ? await Property.find({ _id: { $in: visits.map((visit) => visit.propertyId) } }).select("title price address media.coverPhoto media.photos assignedTo").lean()
       : [];
     const byId = new Map(properties.map((property) => [String(property._id), property]));
+    const advisorIdFor = (visit) => visit.assignedAdmin || byId.get(String(visit.propertyId))?.assignedTo;
+    const advisors = await advisorSummariesByIds(visits.map(advisorIdFor));
     return {
       data: visits.map((visit) => {
         const property = byId.get(String(visit.propertyId));
@@ -92,8 +96,12 @@ export const service = {
           propertySnapshot: {
             title: property?.title || "",
             location: propertyLocation(property),
-            price: property?.price ?? null
-          }
+            price: property?.price ?? null,
+            coverPhoto: property?.media?.coverPhoto || property?.media?.photos?.[0] || null
+          },
+          // Buyers only ever transact with Builtglory; the original owner is never exposed.
+          sellerDisplayName: SELLER_DISPLAY_NAME,
+          assignedAdvisor: advisors.get(String(advisorIdFor(visit) || "")) || null
         };
       }),
       meta: paginationMeta(page, limit, total)

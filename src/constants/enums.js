@@ -2,7 +2,23 @@ export const USER_TYPES = ["resident", "nri", "pio"];
 export const CUSTOMER_ROLES = ["buyer", "seller", "both"];
 export const KYC_STATUSES = ["not_submitted", "pending", "verified", "rejected"];
 export const FEMA_STATUSES = ["not_checked", "compliant", "non_compliant", "under_review"];
-export const ADMIN_ROLES = ["super_admin", "admin", "operations", "support", "sales_manager", "sales_executive", "relationship_manager", "designer"];
+export const ADMIN_ROLES = [
+  "super_admin",
+  "admin",
+  "operations",
+  "support",
+  "sales_manager",
+  "sales_executive",
+  "relationship_manager",
+  "designer",
+  "senior_advisor",
+  "nri_rm",
+  "maintenance_coordinator",
+  "technician_vendor",
+  "content_editor",
+  "monitoring_operator",
+  "organic_advisor"
+];
 export const ADMIN_STATUSES = ["invited", "active", "suspended"];
 export const PROPERTY_TYPES = ["plot", "apartment", "residential", "commercial", "organic_home", "3d_printing", "fractional", "ceo_mansion", "holiday_home", "land", "farmhouse", "nri", "interior", "villa"];
 export const PROPERTY_STATUSES = ["draft", "available", "reserved", "under_construction", "sold"];

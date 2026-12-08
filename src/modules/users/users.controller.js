@@ -3,8 +3,8 @@ import { service } from "./users.service.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 export const controller = {
   ...createController(service, { idParam: "userId" }),
-  getMe: asyncHandler(async (req, res) => { const data = await service.get(req.actor.id, req.actor); res.json({ data, meta: { requestId: res.locals.requestId } }); }),
-  updateMe: asyncHandler(async (req, res) => { const data = await service.update(req.actor.id, req.body, req.actor, req); res.json({ data, meta: { requestId: res.locals.requestId } }); }),
+  getMe: asyncHandler(async (req, res) => { const data = await service.attachPasswordFlag(await service.get(req.actor.id, req.actor)); res.json({ data, meta: { requestId: res.locals.requestId } }); }),
+  updateMe: asyncHandler(async (req, res) => { const data = await service.attachPasswordFlag(await service.update(req.actor.id, req.body, req.actor, req)); res.json({ data, meta: { requestId: res.locals.requestId } }); }),
   createMeKyc: asyncHandler(async (req, res) => { const data = await service.submitKyc(req.actor.id, req.body, req.actor, req); res.json({ data, meta: { requestId: res.locals.requestId } }); }),
   putMePushToken: asyncHandler(async (req, res) => { const data = await service.registerPushToken(req.actor.id, req.body, req.actor, req); res.json({ data, meta: { requestId: res.locals.requestId } }); }),
   removeMePushToken: asyncHandler(async (req, res) => { const data = await service.removePushToken(req.actor.id, req.body, req.actor, req); res.json({ data, meta: { requestId: res.locals.requestId } }); }),

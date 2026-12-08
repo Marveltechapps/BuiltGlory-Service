@@ -3,6 +3,12 @@ export const components = {
     bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" }
   },
   schemas: {
+    VerificationCheckInput: {
+      type: "object",
+      additionalProperties: false,
+      required: ["status"],
+      properties: { status: { type: "string", enum: ["pending", "passed", "failed"] }, notes: { type: ["string", "null"], maxLength: 1000 } }
+    },
     Meta: {
       type: "object",
       properties: {

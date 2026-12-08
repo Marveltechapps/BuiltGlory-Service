@@ -8,6 +8,7 @@ import { makeReferenceId } from "../../utils/id.js";
 import { writeAuditLog } from "../../services/audit.service.js";
 import { withTransaction } from "../../database/transactions.js";
 import { assertLegalVerification } from "../../services/legalDocumentRules.service.js";
+import { DEFAULT_OFFER_VALIDITY_DAYS } from "../../utils/dealSchedule.js";
 const baseService = createService({ collection: "acquisitions", repository, workflowField: "stage", workflowMap: "acquisitionStage", ownerField: null });
 const ACQUISITION_SELL_REQUEST_STATUSES = ["new", "under_review", "accepted", "approved", "active"];
 const fillSnapshot = (snapshot, seller) => {
@@ -195,11 +196,16 @@ export const service = {
     }
     if (to === "rejected" && !requiredText(extra.rejectionReason || extra.reason)) throw domainError("Rejection reason is required.");
     if (to === "on_hold" && !requiredText(extra.onHoldReason || extra.reason || extra.notes)) throw domainError("Hold reason is required.");
+    // Every offer carries an expiry so the seller countdown always renders.
+    const offerDeadline = to === "negotiation" && !negotiation.deadline
+      ? { ...negotiation, offeredAt: negotiation.offeredAt || new Date(), deadline: new Date(Date.now() + DEFAULT_OFFER_VALIDITY_DAYS * 24 * 60 * 60 * 1000) }
+      : null;
     const patch = {
       ...extra,
       lastActivityAt: new Date(),
       ...(extra.valuation && { valuation }),
       ...(extra.negotiation && { negotiation }),
+      ...(offerDeadline && { negotiation: offerDeadline }),
       ...(extra.token && { token }),
       ...(extra.documentation && { documentation }),
       ...(extra.payout && { payout }),

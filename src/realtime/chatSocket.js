@@ -110,6 +110,8 @@ export function publishSupportTicket(ticket) {
     unreadAgentCount: ticket.unreadAgentCount || 0
   });
   io.of("/chat").to(adminInbox).emit("support:inbox", payload);
+  const ownerId = ticket.userId?._id || ticket.userId;
+  if (ownerId) io.of("/chat").to(customerRoom(ownerId)).emit("support:ticket_updated", payload);
 }
 
 const customerRoom = (userId) => `customer:${userId}`;

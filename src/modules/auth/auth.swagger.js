@@ -16,9 +16,27 @@ export const swagger = {
       summary: "Verify customer 6-digit OTP",
       requestBody: {
         required: true,
-        content: { "application/json": { schema: { type: "object", required: ["phone", "otp"], properties: { requestId: { type: "string", example: "otp_req_00000000-0000-0000-0000-000000000000" }, countryCode: { type: "string", example: "+91" }, phone: { type: "string", pattern: "^\\d{10}$", example: "9876543210" }, otp: { type: "string", pattern: "^\\d{6}$", example: "123456" } } } } }
+        content: { "application/json": { schema: { type: "object", required: ["phone", "otp"], properties: { requestId: { type: "string", example: "otp_req_00000000-0000-0000-0000-000000000000" }, countryCode: { type: "string", example: "+91" }, phone: { type: "string", pattern: "^\\d{10}$", example: "9876543210" }, otp: { type: "string", pattern: "^\\d{6}$", example: "123456" }, socialToken: { type: "string", description: "From a Google / Apple sign-in that returned needsPhoneVerification; links that identity to this phone's account." } } } } }
       },
-      responses: { 200: { description: "Customer session" } }
+      responses: { 200: { description: "Customer session" }, 401: { description: "Invalid OTP, or the socialToken expired" }, 409: { description: "The Google / Apple identity is linked to another account" } }
+    }
+  },
+  "/auth/customer/oauth/google": {
+    post: {
+      tags: ["Auth"],
+      summary: "Sign in with a Google ID token",
+      description: "Verifies the ID token against Google's keys (audience must be one of GOOGLE_CLIENT_IDS). Returns a customer session when the identity belongs to an account with a verified phone; otherwise { needsPhoneVerification, socialToken, expiresInSeconds, profile } — send the OTP, then pass socialToken to /auth/customer/otp/verify.",
+      requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["idToken"], properties: { idToken: { type: "string" }, nonce: { type: "string", description: "Raw nonce given to Google; required when the token carries one" } } } } } },
+      responses: { 200: { description: "Customer session, or phone verification required" }, 401: { description: "Invalid, expired or mismatched token" }, 409: { description: "Token already used" }, 503: { description: "Google sign-in not configured" } }
+    }
+  },
+  "/auth/customer/oauth/apple": {
+    post: {
+      tags: ["Auth"],
+      summary: "Sign in with an Apple identity token",
+      description: "Same flow as Google; audience must be one of APPLE_CLIENT_IDS. Apple sends the user's name only on first authorization, so forward it in `name`.",
+      requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["identityToken"], properties: { identityToken: { type: "string" }, nonce: { type: "string", description: "Raw nonce; the token may hold it raw (web) or SHA-256 hashed (iOS)" }, name: { oneOf: [{ type: "string" }, { type: "object", properties: { firstName: { type: "string" }, lastName: { type: "string" } } }] } } } } } },
+      responses: { 200: { description: "Customer session, or phone verification required" }, 401: { description: "Invalid, expired or mismatched token" }, 409: { description: "Token already used" }, 503: { description: "Apple sign-in not configured" } }
     }
   },
   "/auth/email/otp/send": {

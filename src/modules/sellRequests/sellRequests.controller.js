@@ -27,6 +27,7 @@ export const controller = {
   }),
   createMeSellRequestsOfferDecision: asyncHandler(async (req, res) => {
     const data = await service.sellerOfferDecision(req.params.sellRequestId, req.body, req.actor, req);
+    publishSellerActivity(String(data.sellRequest?._id ?? req.params.sellRequestId), data);
     res.json({ data, meta: { requestId: res.locals.requestId } });
   }),
   createMeSellRequestsMessages: asyncHandler(async (req, res) => {
@@ -44,10 +45,12 @@ export const controller = {
   }),
   createMeSellRequestsPayoutScheduleConfirm: asyncHandler(async (req, res) => {
     const data = await service.confirmPayoutSchedule(req.params.sellRequestId, req.actor, req);
+    publishSellerActivity(String(data.sellRequest?._id ?? req.params.sellRequestId), data);
     res.json({ data, meta: { requestId: res.locals.requestId } });
   }),
   createMeSellRequestsRegistrationConfirm: asyncHandler(async (req, res) => {
     const data = await service.confirmRegistration(req.params.sellRequestId, req.body, req.actor, req);
+    publishSellerActivity(String(data.sellRequest?._id ?? req.params.sellRequestId), data);
     res.json({ data, meta: { requestId: res.locals.requestId } });
   }),
   createMeSellRequestsValuationEstimate: asyncHandler(async (req, res) => {

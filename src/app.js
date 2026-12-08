@@ -17,6 +17,7 @@ import routes from "./routes/index.js";
 import signinRoutes from "./modules/signin/signin.routes.js";
 import { openapi } from "./docs/openapi.js";
 import { metricsSnapshot } from "./services/metrics.service.js";
+import { LOCAL_UPLOADS_ROUTE, isLocalStorage, localStorageRoot } from "./services/storage.service.js";
 const sendLiveness = (req, res) => {
   res.status(200).json({ status: "ok", uptimeSeconds: process.uptime() });
 };
@@ -25,15 +26,22 @@ export const createApp = () => {
   const app = express();
   // One hop (Nginx / load balancer). Without this, every client shares the proxy IP bucket.
   app.set("trust proxy", 1);
+  // Hardening headers apply to every response, including liveness probes.
+  app.use(helmet());
+  app.use(cors({ origin: corsOriginOption(env.CORS_ORIGINS, env.NODE_ENV), credentials: true }));
   // Liveness is registered before rate limiting and body parsers. A Redis or Mongo
   // outage must not turn the process probe into HTTP 500. Dependency health is GET /ready.
   app.get("/health", sendLiveness);
   app.get("/", sendLiveness);
+  if (isLocalStorage()) {
+    app.use(LOCAL_UPLOADS_ROUTE, (req, res, next) => {
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      next();
+    }, express.static(localStorageRoot(), { fallthrough: false, index: false, dotfiles: "deny" }));
+  }
   app.use(requestContext);
   app.use(requestLogger);
-  app.use(helmet());
   app.use(compression());
-  app.use(cors({ origin: corsOriginOption(env.CORS_ORIGINS, env.NODE_ENV), credentials: true }));
   app.use(cookieParser());
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ extended: true }));

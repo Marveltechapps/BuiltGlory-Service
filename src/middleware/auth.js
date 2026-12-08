@@ -5,6 +5,7 @@ import { getRedis, isRedisDependencyError } from "../config/redis.js";
 import { unauthorized, forbidden, serviceUnavailable } from "../modules/error/index.js";
 import { Admin } from "../modules/admins/admins.model.js";
 import { User } from "../modules/users/users.model.js";
+import { resolveAdminPermissions } from "../constants/permissions.js";
 const tokenHash = (token) => crypto.createHash("sha256").update(token).digest("hex");
 export const signAccessToken = (payload) => jwt.sign(payload, env.JWT_ACCESS_SECRET, { expiresIn: payload.type === "admin" ? Number(env.ADMIN_INACTIVITY_SECONDS) : env.JWT_ACCESS_EXPIRES_IN, issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE, jwtid: crypto.randomUUID() });
 export const signRefreshToken = (payload) => jwt.sign(payload, env.JWT_REFRESH_SECRET, { expiresIn: env.JWT_REFRESH_EXPIRES_IN, issuer: env.JWT_ISSUER, audience: env.JWT_AUDIENCE });
@@ -31,7 +32,7 @@ export const authenticate = (expectedType) => async (req, res, next) => {
     if (decoded.type === "admin") {
       const admin = await Admin.findById(decoded.sub);
       if (!admin || !admin.isActive) throw unauthorized("Admin account inactive.");
-      req.actor = { type: "admin", id: admin._id, role: admin.role, permissions: admin.permissions, sid: decoded.sid };
+      req.actor = { type: "admin", id: admin._id, role: admin.role, permissions: resolveAdminPermissions(admin), sid: decoded.sid };
     } else {
       const user = await User.findById(decoded.sub);
       if (!user || !user.isActive || user.isBlocked) throw unauthorized("Customer account unavailable.");

@@ -1,6 +1,7 @@
 import { SalesDeal } from "./salesDeals.model.js";
 import { Document } from "../documents/documents.model.js";
 import { notFound } from "../error/error.model.js";
+import { normalizeRegistrationAppointment } from "../../utils/dealSchedule.js";
 
 const clean = { isDeleted: { $ne: true } };
 
@@ -65,12 +66,7 @@ const registrationFrom = (documentation) => {
   const reg = documentation.registration || documentation.registrationDetails || null;
   if (!reg || typeof reg !== "object") return null;
   return {
-    appointment: reg.appointment || {
-      date: reg.date || reg.appointmentDate || null,
-      time: reg.time || reg.appointmentTime || null,
-      office: reg.office || reg.venue || null,
-      address: reg.address || reg.officeAddress || null
-    },
+    appointment: normalizeRegistrationAppointment(reg),
     status: reg.status || null,
     checklist: Array.isArray(reg.checklist)
       ? reg.checklist

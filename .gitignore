@@ -47,3 +47,7 @@ postman-*
 # Secrets and generated files
 config.json
 storage/
+
+# E2E stack state and local uploads
+.e2e/
+.local-uploads/

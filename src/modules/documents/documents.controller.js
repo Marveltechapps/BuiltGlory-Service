@@ -2,7 +2,7 @@ import { createController } from "../../utils/controller.factory.js";
 import { service } from "./documents.service.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 export const controller = {
-  ...createController(service),
+  ...createController(service, { idParam: "documentId" }),
   createDocumentsUploadIntents: asyncHandler(async (req, res) => {
     const data = await service.create({ ...req.body, createSignedUrl: true }, req.actor);
     res.status(201).json({ data, meta: { requestId: res.locals.requestId } });

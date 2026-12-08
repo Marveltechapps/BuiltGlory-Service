@@ -11,5 +11,7 @@ const router = Router();
 router.post("/documents/upload-intents", authenticate(), uploadLimiter, validateZod(createSchema), controller.createDocumentsUploadIntents);
 router.post("/documents", authenticate(), uploadLimiter, upload.single("file"), controller.createDocuments);
 router.get("/documents/:documentId/read-url", authenticate(), controller.getDocumentsReadUrl);
+router.delete("/documents/:documentId", authenticate(), controller.remove);
 router.get("/admin/documents", authenticate("admin"), requirePermission("properties.read"), validateZod(listSchema), controller.list);
+router.delete("/admin/documents/:documentId", authenticate("admin"), requirePermission("properties.write"), controller.remove);
 export default router;

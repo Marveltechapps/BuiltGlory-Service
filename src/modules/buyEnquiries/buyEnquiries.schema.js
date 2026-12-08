@@ -40,6 +40,13 @@ export const schemaDefinition = {
   preferredVisitDate: Date,
   preferredVisitTimeSlot: String,
   additionalMessage: { type: String, maxlength: 1000 },
+  /** NRI buying preferences (plan can be switched later via PATCH /me/buy-enquiries/:id/nri). */
+  nri: {
+    plan: { type: String, enum: ["self", "maintain", null], default: undefined },
+    country: { type: String, trim: true, maxlength: 80 },
+    services: { type: [{ type: String, trim: true, maxlength: 80 }], default: undefined, validate: arrayMax(20) },
+    planUpdatedAt: Date
+  },
 
   status: { type: String, enum: BUY_ENQUIRY_STATUSES, default: "new" },
   /** Derived: status !== "closed". Backs the partial unique "one open enquiry per buyer per property" index. */

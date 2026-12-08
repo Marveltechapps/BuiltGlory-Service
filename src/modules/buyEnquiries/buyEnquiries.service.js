@@ -6,8 +6,9 @@ import { Visit } from "../visits/visits.model.js";
 import { SalesDeal } from "../salesDeals/salesDeals.model.js";
 import { Acquisition } from "../acquisitions/acquisitions.model.js";
 import { SellRequest } from "../sellRequests/sellRequests.model.js";
-import { Admin } from "../admins/admins.model.js";
-import { domainError } from "./buyEnquiries.error.js";
+import { advisorSummaryById } from "../../services/advisor.service.js";
+import { domainError, notFound } from "./buyEnquiries.error.js";
+import { assertOrganicAdvisorAccess, filterOrganicAdvisorList } from "../organic/organic.scope.js";
 const baseService = createService({ collection: "buyEnquiries", repository, workflowField: "status", workflowMap: "buyEnquiryStatus", ownerField: "buyerId" });
 const dealStageLabels = {
   active_leads: "Active Lead",
@@ -36,13 +37,20 @@ const enrich = async (doc) => {
     SalesDeal.findOne({ sourceEnquiryId: enquiry._id, stage: { $ne: "lost" }, isDeleted: { $ne: true } }).lean()
   ]);
   const status = effectiveStatusFor(enquiry, visits, deal);
-  const advisor = enquiry.assignedTo ? await Admin.findById(enquiry.assignedTo).select("name phone").lean() : null;
+  const assignedAdvisor = await advisorSummaryById(enquiry.assignedTo);
+  let propertySnapshot = enquiry.propertySnapshot;
+  if (enquiry.propertyId && !propertySnapshot?.coverPhoto) {
+    const property = await Property.findById(enquiry.propertyId).select("media.coverPhoto media.photos").lean();
+    const coverPhoto = property?.media?.coverPhoto || property?.media?.photos?.[0];
+    if (coverPhoto) propertySnapshot = { ...(propertySnapshot || {}), coverPhoto };
+  }
   return {
     ...enquiry,
+    propertySnapshot,
     status,
     customerStage: deal?.stage || null,
     customerStageLabel: customerStageLabelFor(deal),
-    assignedAdvisor: advisor ? { name: advisor.name || null, phone: advisor.phone || null } : null,
+    assignedAdvisor,
     visits,
     deal: deal || null
   };
@@ -51,10 +59,13 @@ export const service = {
   ...baseService,
   async list(query, actor) {
     const result = await baseService.list(query, actor);
-    return { ...result, data: await Promise.all(result.data.map(enrich)) };
+    const enriched = { ...result, data: await Promise.all(result.data.map(enrich)) };
+    return filterOrganicAdvisorList(actor, "buyEnquiries", enriched);
   },
   async get(id, actor) {
-    return enrich(await baseService.get(id, actor));
+    const doc = await baseService.get(id, actor);
+    await assertOrganicAdvisorAccess(actor, "buyEnquiries", doc);
+    return enrich(doc);
   },
   async create(data, actor, req) {
     const buyer = await User.findById(actor?.id);
@@ -73,7 +84,15 @@ export const service = {
       source,
       buyerId: buyer._id,
       buyerSnapshot: { name: buyer.name, phone: buyer.phone, email: buyer.email, userType: buyer.userType },
-      propertySnapshot: { title: property.title, price: property.price, type: property.type, location: [property.address?.locality, property.address?.city].filter(Boolean).join(", ") },
+      propertySnapshot: {
+        title: property.title,
+        price: property.price,
+        type: property.type,
+        location: [property.address?.locality, property.address?.city].filter(Boolean).join(", "),
+        city: property.address?.city,
+        coverPhoto: property.media?.coverPhoto || property.media?.photos?.[0] || undefined
+      },
+      ...(safeData.nri ? { nri: { ...safeData.nri, planUpdatedAt: new Date() } } : {}),
       duplicateOf: original?._id || null,
       submittedAt: new Date()
     }, actor);
@@ -121,8 +140,25 @@ export const service = {
     const doc = await baseService.transition(id, "closed", actor, req, { cancelReason: reason });
     return enrich(doc);
   },
+  async updateNri(id, data, actor, req) {
+    const enquiry = await repository.findById(id);
+    if (String(enquiry.buyerId) !== String(actor?.id)) throw notFound("Buy enquiry not found.");
+    if (enquiry.status === "closed") throw domainError("This enquiry is closed.");
+    const current = enquiry.nri?.toObject?.() || enquiry.nri || {};
+    const plan = data.plan || current.plan;
+    if (!plan) throw domainError("Choose an NRI plan: self or maintain.");
+    const nri = {
+      plan,
+      country: data.country ?? current.country,
+      services: data.services ?? current.services,
+      planUpdatedAt: new Date()
+    };
+    const doc = await baseService.update(id, { nri }, actor, req);
+    return enrich(doc);
+  },
   async update(id, data, actor, req) {
     const before = await repository.findById(id);
+    await assertOrganicAdvisorAccess(actor, "buyEnquiries", before);
     if (data.status && data.status !== before.status) {
       const { status, ...extra } = data;
       const doc = await baseService.transition(id, status, actor, req, extra);

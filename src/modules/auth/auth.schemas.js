@@ -18,7 +18,32 @@ export const verifyOtpSchema = z.object({
     countryCode: countryCodeSchema,
     phone: phone10Schema,
     otp: otp6Schema,
-    purpose: otpPurpose
+    purpose: otpPurpose,
+    /** From a Google / Apple sign-in that needs phone verification; links that identity to this phone's account. */
+    socialToken: z.string().min(20).max(4096).optional()
+  })
+}).passthrough();
+
+const nonce = z.string().trim().min(8).max(256).optional();
+
+export const googleLoginSchema = z.object({
+  body: z.object({
+    idToken: z.string().min(20).max(8192),
+    nonce
+  })
+}).passthrough();
+
+const appleName = z.union([
+  z.string().trim().max(120),
+  z.object({ firstName: z.string().trim().max(60).nullish(), lastName: z.string().trim().max(60).nullish() })
+]);
+
+export const appleLoginSchema = z.object({
+  body: z.object({
+    identityToken: z.string().min(20).max(8192),
+    nonce,
+    /** Apple sends the name only on the first authorization; the client forwards it here. */
+    name: appleName.nullish()
   })
 }).passthrough();
 
@@ -31,7 +56,8 @@ export const passwordLoginSchema = z.object({
 
 export const setPasswordSchema = z.object({
   body: z.object({
-    password: z.string().min(8).max(128)
+    password: z.string().min(8).max(128),
+    currentPassword: z.string().min(1).max(128).optional()
   })
 }).passthrough();
 

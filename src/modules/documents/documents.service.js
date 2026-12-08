@@ -128,5 +128,10 @@ export const service = {
     await assertCanRead(doc, actor);
     if (doc.scanStatus === "infected") throw domainError("Document is blocked by malware scanning.");
     return { documentId: doc._id, readUrl: await createReadUrl({ key: doc.storageKey, expiresIn }), expiresInSeconds: Math.min(Number(expiresIn) || 900, 900) };
+  },
+  async remove(id, actor, req) {
+    const doc = await repository.findById(id);
+    await assertCanRead(doc, actor);
+    return baseService.remove(id, actor, req);
   }
 };
