@@ -124,6 +124,22 @@ export function publishCustomerRecords(userId, resources) {
   io.of("/chat").to(adminInbox).emit("records:changed", payload);
 }
 
+/**
+ * Broadcast catalog updates (Master Sheet / property publish) to admins and every
+ * connected chat client so dashboard, web, and signed-in apps can refetch listings.
+ */
+export function publishCatalogChanged(resources = ["properties"], meta = {}) {
+  if (!io || !resources?.length) return;
+  const payload = {
+    resources,
+    at: new Date().toISOString(),
+    ...meta
+  };
+  io.of("/chat").to(adminInbox).emit("records:changed", payload);
+  io.of("/chat").emit("catalog:changed", payload);
+  io.of("/chat").emit("records:changed", payload);
+}
+
 export function publishSellerActivity(sellRequestId, activity) {
   if (!io || !sellRequestId || !activity) return;
   io.of("/chat").to(sellRoom(sellRequestId)).emit("sell:activity_updated", { activity });

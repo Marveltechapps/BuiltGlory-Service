@@ -70,7 +70,9 @@ export const service = {
   async create(data, actor, req) {
     const buyer = await User.findById(actor?.id);
     if (!buyer || buyer.isBlocked) throw domainError("Blocked or inactive customers cannot create enquiries.");
-    if (data.preferredContact === "email" && !buyer.email) throw domainError("Email contact requires a customer email.");
+    // Contact email belongs to this enquiry only; it never changes the account email.
+    const contactEmail = data?.contactEmail || buyer.email;
+    if (data.preferredContact === "email" && !contactEmail) throw domainError("Email contact requires a customer email.");
     if (data.interestType === "schedule_visit" && !data.preferredVisitTime && !data.preferredVisitDate) throw domainError("Visit preference is required for schedule visit enquiries.");
     const property = await Property.findOne({ _id: data.propertyId, status: { $in: ["available", "reserved", "under_construction"] }, isDeleted: { $ne: true } });
     if (!property) throw domainError("Property must exist and be visible.");
@@ -78,12 +80,12 @@ export const service = {
     // QA-BUG-012: derive source from trusted client header, never from the request body.
     const clientHeader = String(req?.headers?.["x-client"] || "").trim().toLowerCase();
     const source = ["web", "app", "dashboard", "callback", "import"].includes(clientHeader) ? clientHeader : "app";
-    const { source: _ignoredSource, ...safeData } = data || {};
+    const { source: _ignoredSource, contactEmail: _contactEmail, ...safeData } = data || {};
     const enquiry = await baseService.create({
       ...safeData,
       source,
       buyerId: buyer._id,
-      buyerSnapshot: { name: buyer.name, phone: buyer.phone, email: buyer.email, userType: buyer.userType },
+      buyerSnapshot: { name: buyer.name, phone: buyer.phone, email: contactEmail, userType: buyer.userType },
       propertySnapshot: {
         title: property.title,
         price: property.price,
@@ -109,22 +111,35 @@ export const service = {
   },
   async convertToDeal(id, data, actor) {
     const enquiry = await repository.findById(id);
-    const existing = await SalesDeal.findOne({ sourceEnquiryId: enquiry._id, stage: { $ne: "lost" }, isDeleted: { $ne: true } });
-    if (existing) {
+    const findActive = () => SalesDeal.findOne({ sourceEnquiryId: enquiry._id, stage: { $ne: "lost" }, isDeleted: { $ne: true } });
+    const reuse = async (existing) => {
       if (String(enquiry.dealId || "") !== String(existing._id)) await repository.update(enquiry._id, { dealId: existing._id });
       return { deal: existing, created: false };
-    }
+    };
+    const existing = await findActive();
+    if (existing) return reuse(existing);
+    const { priority, assignedTo, notes, financials } = data || {};
+    const offeredPrice = Number(financials?.offeredPrice);
     const { service: dealService } = await import("../salesDeals/salesDeals.service.js");
-    const deal = await dealService.create({
-      ...(data || {}),
-      buyerId: enquiry.buyerId,
-      buyerSnapshot: enquiry.buyerSnapshot,
-      propertyId: enquiry.propertyId,
-      propertySnapshot: enquiry.propertySnapshot,
-      sourceEnquiryId: enquiry._id,
-      stage: "active_leads"
-    }, actor);
-    await repository.update(enquiry._id, { dealId: deal._id });
+    let deal;
+    try {
+      deal = await dealService.create({
+        ...(priority ? { priority } : {}),
+        ...(assignedTo ? { assignedTo } : {}),
+        ...(notes ? { notes: String(notes) } : {}),
+        ...(Number.isFinite(offeredPrice) && offeredPrice > 0 ? { financials: { offeredPrice } } : {}),
+        buyerId: enquiry.buyerId,
+        buyerSnapshot: enquiry.buyerSnapshot,
+        propertyId: enquiry.propertyId,
+        propertySnapshot: enquiry.propertySnapshot,
+        sourceEnquiryId: enquiry._id,
+        stage: "active_leads"
+      }, actor);
+    } catch (error) {
+      const winner = await findActive();
+      if (winner) return reuse(winner);
+      throw error;
+    }
     return { deal, created: true };
   },
   async cancel(id, actor, req, body = {}) {

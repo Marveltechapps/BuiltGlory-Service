@@ -309,19 +309,29 @@ export const connectRedis = async () => {
   } catch (error) {
     status.lastError = status.lastError || error.message;
     status.state = client.status === "end" ? "unavailable" : "reconnecting";
+    stopRetrying = true;
+    clearProbe();
+    try {
+      client.disconnect();
+    } catch {
+      // The startup error / fallback below is the diagnostic that matters.
+    }
+    redis = undefined;
     if (isProdLike) {
-      stopRetrying = true;
-      clearProbe();
-      try {
-        client.disconnect();
-      } catch {
-        // The startup error below is the diagnostic that matters.
-      }
       throw new Error(
         `Redis connection failed at ${status.target} (${status.source}): ${status.lastError}. Check REDIS_URL or REDIS_HOST, REDIS_PORT, and REDIS_PASSWORD, and confirm this machine can reach Redis. Production and staging cannot start without Redis because sessions, OTP, rate limits, and job locks depend on it.`
       );
     }
+    // Local/dev laptops often lack Redis (no Docker / Memurai). Fall back so OTP and
+    // sessions still work on a single API process. Production/staging never take this path.
     logDevUnavailable();
+    status.mode = "memory";
+    status.state = "memory";
+    const fallback =
+      `Falling back to the in-memory store for this process because Redis at ${status.target} is unreachable. ` +
+      `Login/OTP will work on this single API process only. Start Redis locally or set REDIS_ENABLED=false to silence this.`;
+    console.warn(`[BuiltGlory API] ${fallback}`);
+    logger.warn({ message: "Redis unreachable; in-memory store active for development", target: status.target, error: status.lastError });
   }
   return getRedisStatus();
 };

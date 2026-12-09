@@ -50,4 +50,5 @@ storage/
 
 # E2E stack state and local uploads
 .e2e/
+.e2e-*/
 .local-uploads/

@@ -7,6 +7,11 @@
 // - API:     :5101, NODE_ENV=test, OTPs logged + readable from Redis, uploads on local disk
 // - The API runs from BG-Service/.e2e, which has no .env, so no real credentials are loaded.
 // - Writes BG-Service/.e2e/stack.json with URLs, admin login and fixture ids.
+//
+// Each suite runs its own stack so they never share data or credentials:
+//   E2E_STACK_DIR (default .e2e), E2E_API_PORT, E2E_MONGO_PORT, E2E_REDIS_DB,
+//   E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD, E2E_WEB_URL, E2E_DASHBOARD_URL, E2E_EXTRA_ORIGINS (comma separated).
+// E2E_REUSE=1 keeps an already-running stack for the same dir/port instead of failing (prints the ready line again).
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -15,18 +20,49 @@ import { fileURLToPath } from "node:url";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const workDir = path.join(root, ".e2e");
+const workDir = path.resolve(root, process.env.E2E_STACK_DIR || ".e2e");
 const API_PORT = Number(process.env.E2E_API_PORT || 5101);
 const MONGO_PORT = Number(process.env.E2E_MONGO_PORT || 27018);
 const REDIS_DB = String(process.env.E2E_REDIS_DB || 14);
 const API = `http://127.0.0.1:${API_PORT}`;
-const ADMIN = { email: "e2e-admin@builtglory.test", password: "E2eAdmin#2026" };
-const WEB_ORIGINS = ["http://localhost:3100", "http://127.0.0.1:3100", "http://localhost:5184", "http://127.0.0.1:5184"];
+const ADMIN = {
+  email: process.env.E2E_ADMIN_EMAIL || "e2e-admin@builtglory.test",
+  password: process.env.E2E_ADMIN_PASSWORD || "E2eAdmin#2026"
+};
+const WEB_URL = process.env.E2E_WEB_URL || "http://localhost:3100";
+const DASHBOARD_URL = process.env.E2E_DASHBOARD_URL || "http://localhost:5184";
+const withLoopbackAliases = (url) => [url, url.replace("://localhost", "://127.0.0.1"), url.replace("://127.0.0.1", "://localhost")];
+const WEB_ORIGINS = [...new Set([
+  ...withLoopbackAliases(WEB_URL),
+  ...withLoopbackAliases(DASHBOARD_URL),
+  ...String(process.env.E2E_EXTRA_ORIGINS || "").split(",").map((o) => o.trim()).filter(Boolean).flatMap(withLoopbackAliases)
+])];
+const STACK_FILE = path.join(workDir, "stack.json");
+
+const log = (...args) => console.log("[e2e-stack]", ...args);
+
+if (workDir === root || !path.basename(workDir).startsWith(".e2e")) {
+  console.error(`[e2e-stack] refusing to use ${workDir}: E2E_STACK_DIR must be a .e2e* folder inside BG-Service`);
+  process.exit(1);
+}
+
+// Reuse only a stack this script started for the same folder, port and in-memory database.
+const healthy = await fetch(`${API}/health`).then((r) => r.ok, () => false);
+if (healthy) {
+  const existing = fs.existsSync(STACK_FILE) ? JSON.parse(fs.readFileSync(STACK_FILE, "utf8")) : null;
+  const isolated = existing && existing.api === API && /^mongodb:\/\/127\.0\.0\.1:\d+\//.test(existing.mongoUri || "") && existing.admin?.email === ADMIN.email;
+  if (process.env.E2E_REUSE === "1" && isolated) {
+    log(`reusing running stack on ${API}`);
+    log(`ready → ${path.relative(root, STACK_FILE)}`);
+    setInterval(() => {}, 1 << 30);
+    await new Promise(() => {});
+  }
+  console.error(`[e2e-stack] ${API} is already in use${isolated ? " by an isolated stack (set E2E_REUSE=1 to reuse it)" : " by a server that is not this isolated stack"}.`);
+  process.exit(1);
+}
 
 fs.rmSync(workDir, { recursive: true, force: true });
 fs.mkdirSync(workDir, { recursive: true });
-
-const log = (...args) => console.log("[e2e-stack]", ...args);
 
 let api;
 const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 }, instanceOpts: [{ port: MONGO_PORT }] });
@@ -60,7 +96,7 @@ const apiEnv = {
   STORAGE_DRIVER: "local",
   LOCAL_STORAGE_DIR: path.join(workDir, "uploads"),
   LOCAL_STORAGE_PUBLIC_URL: `http://localhost:${API_PORT}/local-uploads`,
-  APP_PUBLIC_URL: "http://localhost:3100",
+  APP_PUBLIC_URL: WEB_URL,
   LOG_LEVEL: "warn",
   SEED_ADMIN_EMAIL: ADMIN.email,
   SEED_ADMIN_PASSWORD: ADMIN.password
@@ -193,20 +229,21 @@ const state = {
   mongoUri,
   redisDb: REDIS_DB,
   admin: ADMIN,
-  web: "http://localhost:3100",
-  dashboard: "http://localhost:5184",
+  web: WEB_URL,
+  dashboard: DASHBOARD_URL,
   samplePng: path.join(workDir, "sample.png"),
   samplePdf: path.join(workDir, "sample.pdf"),
   properties,
   startedAt: new Date().toISOString()
 };
-fs.writeFileSync(path.join(workDir, "stack.json"), JSON.stringify(state, null, 2));
-log("ready → .e2e/stack.json");
+fs.writeFileSync(STACK_FILE, JSON.stringify(state, null, 2));
+log(`ready → ${path.relative(root, STACK_FILE)}`);
 
 let stopping = false;
 async function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
+  fs.rmSync(STACK_FILE, { force: true });
   api.kill();
   await mongo.stop().catch(() => {});
   process.exit(code);

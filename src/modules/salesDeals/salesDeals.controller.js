@@ -4,6 +4,14 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 import { ok } from "../../utils/response.js";
 import * as customerDealsModule from "./salesDeals.customerDeals.js";
 import * as buyerDocuments from "./salesDeals.buyerDocuments.js";
+import { paymentRecordSchema } from "../../database/schemaCommon.js";
+
+// The dashboard adds client-only keys (e.g. proofLogId); schemas are strict:"throw" outside production.
+const pickPaymentRecord = (value) =>
+  value && typeof value === "object"
+    ? Object.fromEntries(Object.entries(value).filter(([key]) => Object.hasOwn(paymentRecordSchema, key)))
+    : value;
+
 export const controller = {
   ...createController(service, { idParam: "dealId" }),
   getMeDeals: asyncHandler(async (req, res) => {
@@ -33,7 +41,7 @@ export const controller = {
     const patch = { $set: { lastActivityAt: new Date() } };
     if (req.body.tokenAmount !== undefined) patch.$set["financials.tokenAmount"] = req.body.tokenAmount;
     if (req.body.tokenPaid !== undefined) patch.$set["financials.tokenPaid"] = req.body.tokenPaid;
-    if (req.body.tokenPayment !== undefined) patch.$set["financials.tokenPayment"] = req.body.tokenPayment;
+    if (req.body.tokenPayment !== undefined) patch.$set["financials.tokenPayment"] = pickPaymentRecord(req.body.tokenPayment);
     const wasPaid = Boolean(existing?.financials?.tokenPaid);
     const nextPaid = req.body.tokenPaid !== undefined ? Boolean(req.body.tokenPaid) : wasPaid;
     const nextAmount = Number(req.body.tokenAmount ?? req.body.tokenPayment?.amount ?? existing?.financials?.tokenAmount ?? 0);
@@ -85,7 +93,7 @@ export const controller = {
     const tokenAmount = Number(req.body.tokenAmount ?? financials.tokenAmount ?? 0);
     const milestones = req.body.stagePayment?.milestones;
     if (Array.isArray(milestones) && milestones.length) {
-      const milestonePaid = milestones.filter((item) => item?.status === "paid").reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+      const milestonePaid = milestones.filter((item) => item?.status === "paid").reduce((sum, item) => sum + (Number(item.paidAmount ?? item.amount) || 0), 0);
       patch.$set["financials.totalPaid"] = (tokenPaid ? tokenAmount : 0) + milestonePaid;
     } else if (Number(req.body.fullPayment?.payment?.amount) > 0) {
       patch.$set["financials.totalPaid"] = (tokenPaid ? tokenAmount : 0) + Number(req.body.fullPayment.payment.amount);

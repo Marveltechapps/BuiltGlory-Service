@@ -37,7 +37,7 @@ export const controller = {
     if (data.user?._id) await writeAuditLog({ actor: { type: "customer", id: data.user._id }, action: "customer.apple_login", resourceType: "customer", resourceId: data.user._id, before: null, after: { provider: "apple" }, req });
     ok(res, data);
   }),
-  setPassword: asyncHandler(async (req, res) => ok(res, await service.setCustomerPassword(req.actor.id, req.body))),
+  setPassword: asyncHandler(async (req, res) => ok(res, await service.setCustomerPassword(req.actor.id, req.body, { sid: req.actor.sid }))),
   forgotPassword: asyncHandler(async (req, res) => ok(res, await service.forgotCustomerPassword({ ...req.body, ip: req.ip }))),
   resetPassword: asyncHandler(async (req, res) => ok(res, await service.resetCustomerPassword(req.body))),
   refresh: asyncHandler(async (req, res) => ok(res, await service.refresh({ ...req.body, deviceId: req.headers["x-device-id"], userAgent: req.headers["user-agent"], ip: req.ip }))),

@@ -68,12 +68,14 @@ export const service = {
       const active = await repository.findOne({ sourceEnquiryId: data.sourceEnquiryId, stage: { $ne: "lost" } });
       if (active) throw domainError("A sales deal already exists for this enquiry.");
     }
-    return baseService.create({
+    const deal = await baseService.create({
       ...data,
       propertySnapshot: data.propertySnapshot || { title: property.title, type: property.type, location: [property.address?.locality, property.address?.city].filter(Boolean).join(", "), price: property.price },
       photos: data.photos || property.media?.photos || [],
       lastActivityAt: new Date()
     }, actor);
+    if (data.sourceEnquiryId) await BuyEnquiry.updateOne({ _id: data.sourceEnquiryId }, { $set: { dealId: deal._id } });
+    return deal;
   },
   async transition(id, to, actor, req, extra = {}) {
     const before = await repository.findById(id);

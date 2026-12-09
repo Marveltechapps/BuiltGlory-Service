@@ -379,7 +379,10 @@ export const service = {
     const user = await repository.findById(id);
     const docs = user.kycDocuments || [];
     for (const update of data.documentUpdates || []) {
-      const doc = docs.id?.(update.documentId) || docs.find((item) => String(item._id) === String(update.documentId));
+      const key = String(update.documentId);
+      const doc =
+        docs.id?.(update.documentId) ||
+        docs.find((item) => String(item._id) === key || String(item.documentId) === key);
       if (doc) {
         doc.status = update.status;
         doc.rejectionReason = update.rejectionReason;

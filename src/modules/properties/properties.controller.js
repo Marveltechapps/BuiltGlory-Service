@@ -194,10 +194,16 @@ export const controller = {
       if (featuredCount >= FEATURED_LIMIT) throw badRequest(`Only ${FEATURED_LIMIT} properties can be featured at a time.`);
     }
     const data = await service.update(req.params.propertyId, req.body, req.actor, req);
+    import("../../realtime/chatSocket.js")
+      .then((mod) => mod.publishCatalogChanged(["properties"], { propertyId: String(req.params.propertyId), action: "update" }))
+      .catch(() => {});
     res.json({ data, meta: { requestId: res.locals.requestId } });
   }),
   removeAdminPropertiesById: asyncHandler(async (req, res) => {
     const data = await service.remove(req.params.propertyId, req.actor, req);
+    import("../../realtime/chatSocket.js")
+      .then((mod) => mod.publishCatalogChanged(["properties"], { propertyId: String(req.params.propertyId), action: "remove" }))
+      .catch(() => {});
     res.json({ data, meta: { requestId: res.locals.requestId } });
   }),
   updateAdminPropertiesRestore: asyncHandler(async (req, res) => {
@@ -207,11 +213,17 @@ export const controller = {
       { new: true, runValidators: true }
     );
     if (!data) throw notFound("Property not found in trash.");
+    import("../../realtime/chatSocket.js")
+      .then((mod) => mod.publishCatalogChanged(["properties"], { propertyId: String(req.params.propertyId), action: "restore" }))
+      .catch(() => {});
     res.json({ data, meta: { requestId: res.locals.requestId } });
   }),
   removeAdminPropertiesPermanent: asyncHandler(async (req, res) => {
     const data = await Property.findOneAndDelete({ _id: req.params.propertyId, isDeleted: true });
     if (!data) throw notFound("Property not found in trash.");
+    import("../../realtime/chatSocket.js")
+      .then((mod) => mod.publishCatalogChanged(["properties"], { propertyId: String(req.params.propertyId), action: "purge" }))
+      .catch(() => {});
     res.json({ data, meta: { requestId: res.locals.requestId } });
   }),
   createAdminPropertiesMedia: asyncHandler(async (req, res) => {
@@ -237,6 +249,9 @@ export const controller = {
       }
       property.markModified("media");
       await property.save();
+      import("../../realtime/chatSocket.js")
+        .then((mod) => mod.publishCatalogChanged(["properties"], { propertyId: String(property._id), action: "media" }))
+        .catch(() => {});
     }
     const pendingReview = documents.filter((doc) => !(doc.url && doc.scanStatus === "clean" && ["uploaded", "verified"].includes(doc.status))).length;
     res.status(201).json({ data: { property, documents, pendingReview }, meta: { requestId: res.locals.requestId } });
@@ -249,26 +264,56 @@ export const controller = {
     const rowsRejected = rejectedRows.size;
     const referenceId = `IMPORT-${new Date().getUTCFullYear()}-${Date.now()}`;
     const createdProperties = [];
-    if (!errors.length) {
-      try {
-        createdProperties.push(...await Property.insertMany(rows.map((row, index) => mapBulkRowToProperty(row, referenceId, index)), { ordered: true }));
-      } catch (error) {
-        throw badRequest("Could not import properties. Check for duplicate property IDs or invalid row values.", [{ field: "file", message: error.message }]);
-      }
-    }
     const job = await PropertyImportJob.create({
       referenceId,
       fileName: req.file?.originalname || "upload",
-      status: errors.length === 0 ? "completed" : "rejected",
+      status: errors.length === 0 ? "processing" : "rejected",
       rowsTotal: rows.length,
-      rowsAccepted,
+      rowsAccepted: 0,
       rowsRejected,
       errors,
-      importedProperties: createdProperties.map((property) => property._id),
-      requestedBy: req.actor.id,
-      completedAt: new Date()
+      importedProperties: [],
+      requestedBy: req.actor.id
     });
+    if (!errors.length) {
+      try {
+        createdProperties.push(
+          ...await Property.insertMany(
+            rows.map((row, index) => mapBulkRowToProperty(row, referenceId, index, job._id)),
+            { ordered: true }
+          )
+        );
+        job.status = "completed";
+        job.rowsAccepted = createdProperties.length;
+        job.importedProperties = createdProperties.map((property) => property._id);
+        job.completedAt = new Date();
+        await job.save();
+        import("../../realtime/chatSocket.js")
+          .then((mod) => mod.publishCatalogChanged(["properties"], {
+            importJobId: String(job._id),
+            referenceId: job.referenceId,
+            count: createdProperties.length
+          }))
+          .catch(() => {});
+      } catch (error) {
+        job.status = "rejected";
+        job.rowsRejected = rows.length;
+        job.errors = [...(job.errors || []), { row: 0, field: "file", message: error.message }];
+        job.completedAt = new Date();
+        await job.save();
+        if (createdProperties.length) {
+          await Property.updateMany(
+            { _id: { $in: createdProperties.map((property) => property._id) } },
+            { $set: { isDeleted: true, deletedAt: new Date(), deletedBy: req.actor.id } }
+          ).catch(() => {});
+        }
+        throw badRequest("Could not import properties. Check for duplicate property IDs or invalid row values.", [{ field: "file", message: error.message }]);
+      }
+    } else {
+      job.completedAt = new Date();
+      await job.save();
+    }
     const data = await importJobPopulate(PropertyImportJob.findById(job._id));
-    res.status(201).json({ data: { valid: errors.length === 0, rowsAccepted, rowsRejected, errors, job: data }, meta: { requestId: res.locals.requestId } });
+    res.status(201).json({ data: { valid: errors.length === 0 && job.status === "completed", rowsAccepted: job.rowsAccepted, rowsRejected: job.rowsRejected, errors, job: data }, meta: { requestId: res.locals.requestId } });
   })
 };

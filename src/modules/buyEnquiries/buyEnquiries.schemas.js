@@ -32,6 +32,7 @@ export const createSchema = z.object({
     "preferredVisitDate": z.coerce.date().nullable().optional(),
     "preferredVisitTimeSlot": z.union([z.string().max(80).nullable(), z.literal("")]).optional(),
     "additionalMessage": z.union([z.string().max(1000).nullable(), z.literal("")]).optional(),
+    "contactEmail": z.union([z.string().trim().toLowerCase().email().max(160).nullable(), z.literal("")]).optional(),
     "nri": nriInput.optional()
   }).strict().optional()
 }).passthrough().passthrough();

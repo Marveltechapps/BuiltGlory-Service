@@ -153,7 +153,16 @@ export const service = {
       }
       const sellerSnapshot = await sellerSnapshotFor(sellRequest);
       const { acceptSellRequest, ...createData } = data;
-      const created = await baseService.create(buildAcquisitionFromSellRequest(sellRequest, createData, sellerSnapshot), actor);
+      let created;
+      try {
+        created = await baseService.create(buildAcquisitionFromSellRequest(sellRequest, createData, sellerSnapshot), actor);
+      } catch (error) {
+        if (error?.code !== 11000) throw error;
+        const winner = await repository.findOne({ sellRequestId: sellRequest._id, stage: { $nin: ["rejected"] } });
+        if (!winner) throw error;
+        await linkSellRequest(sellRequest._id, winner._id, acceptSellRequest ? "accepted" : undefined);
+        return winner;
+      }
       // QA-BUG-002: only the admin "Accept for Acquisition" path flips sell-request status.
       // Auto-ensure on sell submit / list backfill must keep status as new/under_review for admin review.
       await linkSellRequest(sellRequest._id, created._id, acceptSellRequest ? "accepted" : undefined);
@@ -225,6 +234,8 @@ export const service = {
       await SellRequest.updateOne({ _id: before.sellRequestId }, { $set: { status: "sold" } });
     } else if (before.sellRequestId && to === "rejected") {
       await SellRequest.updateOne({ _id: before.sellRequestId }, { $set: { status: "rejected" } });
+    } else if (before.sellRequestId && to === "pending_review" && before.stage === "rejected") {
+      await SellRequest.updateOne({ _id: before.sellRequestId, status: "rejected" }, { $set: { status: "under_review" } });
     }
     return doc;
   },

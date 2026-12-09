@@ -62,8 +62,10 @@ export const normalizePropertyType = (value) => {
   return TYPE_ALIASES[normalized] || "";
 };
 
+// Villas and farmhouses legitimately carry plotArea, so plot signals only decide when no valid type was given.
 export const resolvePropertyType = ({ type, specs = {} }) => {
-  if (hasPlotSignals(specs)) return "plot";
   const normalized = normalizePropertyType(type);
-  return normalized || type;
+  if (normalized) return normalized;
+  if (hasPlotSignals(specs)) return "plot";
+  return type;
 };

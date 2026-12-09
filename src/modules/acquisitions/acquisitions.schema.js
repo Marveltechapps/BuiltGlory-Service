@@ -66,27 +66,38 @@ export const schemaDefinition = {
   onHoldReason: String,
   /** Resume target when on_hold. Promoted from documentation.workflow.prevStage. */
   previousStage: { type: String, enum: [...ACQUISITION_STAGES, null] },
+  /** Derived: stage !== "rejected". Backs the partial unique "one open acquisition per sell request" index. */
+  isOpen: { type: Boolean, default: true },
   stageHistory: { type: [{ ...stageChangeSchema }], validate: arrayMax(100) }
 };
 
 export const configureSchema = (schema) => {
   schema.index({ stage: 1, priority: 1, assignedTo: 1 }); // Kanban
-  // Seller tracker lookup. NOT unique yet: the service allows a new acquisition once the previous one for the same
-  // sell request is rejected (create() only blocks `stage != rejected`). A unique "one active acquisition per sell
-  // request" index needs an `isOpen`-style flag (partial indexes cannot express $nin) - deferred to the API phase.
+  // Seller tracker lookup. Not unique: a new acquisition is allowed once the previous one is rejected.
   schema.index({ sellRequestId: 1 }, { sparse: true });
+  // One open (non-rejected) acquisition per sell request; list() backfill and Accept for Acquisition can race.
+  // Legacy docs without isOpen are outside the partial filter, so the build never conflicts with existing data.
+  schema.index(
+    { sellRequestId: 1 },
+    {
+      unique: true,
+      partialFilterExpression: { isOpen: true, isDeleted: false, sellRequestId: { $type: "objectId" } },
+      name: "acq_open_sell_request_unique"
+    }
+  );
   schema.index({ lastActivityAt: -1 });
   schema.index({ sellerId: 1, sellRequestId: 1, createdAt: -1 }); // [N] seller tracker findOne(...).sort(createdAt desc)
   schema.index({ stage: 1, "negotiation.deadline": 1 }); // [N] offer expiry job
   schema.index({ propertyId: 1 }, { sparse: true }); // [N] property -> acquisition
 
   schema.pre("validate", function stampStageEntered() {
+    if (this.isNew || this.isModified("stage")) this.isOpen = this.stage !== "rejected";
     if (!this.isNew && this.isModified("stage") && !this.isModified("stageEnteredAt")) this.stageEnteredAt = new Date();
   });
   schema.pre("save", function stampStageEnteredOnCreate() {
     if (this.isNew && !this.stageEnteredAt) this.stageEnteredAt = new Date();
   });
-  syncDerivedOnUpdate(schema, "stage", () => ({ stageEnteredAt: new Date() }));
+  syncDerivedOnUpdate(schema, "stage", (stage) => ({ isOpen: stage !== "rejected", stageEnteredAt: new Date() }));
 
   applySchemaDefaults(schema);
 };

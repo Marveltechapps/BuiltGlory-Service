@@ -17,6 +17,9 @@ const OTP_DIGITS = 6;
 const normalizePhone = (countryCode, phone) => countryCode.replace(/\D/g, "") + phone.replace(/\D/g, "");
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
 const isPlaceholderRequestId = (requestId) => !requestId || requestId.includes("{{") || requestId.includes("actual_value");
+// A session just proven by phone OTP may set a new password without the old one (same trust as OTP password reset).
+const OTP_FRESH_SECONDS = 900;
+const otpFreshKey = (sid) => `otp-fresh:${sid}`;
 export const sendCustomerOtp = async ({ countryCode = "+91", phone, deviceId, ip, purpose = "login" }) => {
   const requestId = "otp_req_" + crypto.randomUUID();
   const otp = String(crypto.randomInt(10 ** (OTP_DIGITS - 1), 10 ** OTP_DIGITS));
@@ -202,7 +205,9 @@ export const verifyCustomerOtp = async ({ requestId, countryCode = "+91", phone,
   if (socialLink) await applySocialIdentity(user, socialLink);
   await user.save();
   logger.info({ event: "customer_otp_verified", userId: String(user._id), phoneNormalized: rec.phoneNormalized, linkedProvider: socialLink?.provider || null });
-  return issueSession({ id: user._id, type: "customer", role: user.role, userType: user.userType }, { user }, { deviceId, userAgent, ip });
+  const sid = crypto.randomUUID();
+  await redis.set(otpFreshKey(sid), String(user._id), "EX", OTP_FRESH_SECONDS);
+  return issueSession({ id: user._id, type: "customer", role: user.role, userType: user.userType }, { user }, { sid, deviceId, userAgent, ip });
 };
 export const adminLogin = async ({ email, password, deviceId, userAgent, ip }) => {
   const admin = await Admin.findOne({ email: email.toLowerCase(), isActive: true }).select("+passwordHash");
@@ -345,13 +350,14 @@ export const customerSocialLogin = async (provider, { token, nonce, name, device
   return issueSession({ id: user._id, type: "customer", role: user.role, userType: user.userType }, { user: publicCustomer(user) }, { deviceId, userAgent, ip });
 };
 
-export const setCustomerPassword = async (userId, input) => {
+export const setCustomerPassword = async (userId, input, { sid } = {}) => {
   const password = typeof input === "string" ? input : input?.password;
   const currentPassword = typeof input === "string" ? "" : String(input?.currentPassword || "");
   assertStrongPassword(password);
   const user = await User.findById(userId).select("+passwordHash");
   if (!user || !user.isActive || user.isBlocked) throw unauthorized("Customer account unavailable.");
-  if (user.passwordHash) {
+  const otpFresh = !currentPassword && sid && (await getRedis().get(otpFreshKey(sid))) === String(user._id);
+  if (user.passwordHash && !otpFresh) {
     if (!currentPassword) {
       throw domainError("Enter your current password.", [
         { field: "currentPassword", message: "Enter your current password." }
@@ -366,6 +372,7 @@ export const setCustomerPassword = async (userId, input) => {
   user.passwordHash = await bcrypt.hash(password, 10);
   user.passwordUpdatedAt = new Date();
   await user.save();
+  if (otpFresh) await getRedis().del(otpFreshKey(sid));
   return { updated: true, hasPassword: true };
 };
 
