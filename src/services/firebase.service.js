@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { env } from "../config/env.js";
+import { logger } from "../config/logger.js";
 
 const require = createRequire(import.meta.url);
 const admin = require("firebase-admin");
@@ -13,7 +14,8 @@ const readServiceAccountFromFile = () => {
   try {
     const raw = readFileSync(env.FIREBASE_SERVICE_ACCOUNT_PATH, "utf8");
     return JSON.parse(raw);
-  } catch {
+  } catch (error) {
+    logger.error({ event: "firebase_service_account_unreadable", path: env.FIREBASE_SERVICE_ACCOUNT_PATH, err: error?.message });
     return null;
   }
 };
@@ -39,7 +41,8 @@ export const getFirebaseApp = () => {
       projectId: serviceAccount.project_id || env.FIREBASE_PROJECT_ID
     });
     return firebaseApp;
-  } catch {
+  } catch (error) {
+    logger.error({ event: "firebase_init_failed", err: error?.message });
     return null;
   }
 };
@@ -64,17 +67,18 @@ export const sendFcmNotification = async ({ token, title, body, data = {}, image
         priority: "high",
         notification: {
           channelId: "default",
+          sound: "default",
           ...(image ? { imageUrl: String(image) } : {})
         }
       },
-      apns: image
-        ? {
-            payload: {
-              aps: { "mutable-content": 1 }
-            },
-            fcmOptions: { image: String(image) }
-          }
-        : undefined
+      // iOS: an alert push at immediate priority with the default sound (silent otherwise).
+      apns: {
+        headers: { "apns-priority": "10", "apns-push-type": "alert" },
+        payload: {
+          aps: { sound: "default", ...(image ? { "mutable-content": 1 } : {}) }
+        },
+        ...(image ? { fcmOptions: { image: String(image) } } : {})
+      }
     });
     return { ok: true, status: 200, body: JSON.stringify({ messageId }) };
   } catch (error) {

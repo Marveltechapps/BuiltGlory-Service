@@ -223,6 +223,24 @@ const headerAliases = {
   "total value": "price",
   "property value": "price",
   "price inr": "price",
+  // Master Sheet v4 commercial tab splits "Sale" and "Lease Price".
+  sale: "price",
+  "lease price": "saleLeasePrice",
+  "sale price per sft": "pricePerSqft",
+  "sale price per sqft": "pricePerSqft",
+  "price per sft": "pricePerSqft",
+  "price per sqft": "pricePerSqft",
+  "price per sq ft": "pricePerSqft",
+  "rate per sft": "pricePerSqft",
+  "rate per sqft": "pricePerSqft",
+  "bhk type": "bhkConfig",
+  "bhk configuration": "bhkConfig",
+  "bhk config": "bhkConfig",
+  "no of bedrooms": "bedrooms",
+  "number of bedrooms": "bedrooms",
+  "no of bathrooms": "bathrooms",
+  "number of bathrooms": "bathrooms",
+  "build area": "builtUpArea",
   description: "description",
   "property description": "description",
   "about property": "description",
@@ -532,10 +550,23 @@ const jsonArray = (value) => {
     }).filter((item) => item.name);
   }
 };
+/** Sheet numbers arrive as "₹6,000", "1,20,00,000", "45 Lakhs" or ranges like "600 to 1550" (the lower bound is kept). */
+const parseBulkNumber = (value) => {
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  const scaled = parseBulkPrice(value);
+  if (scaled != null) return scaled;
+  const match = text(value).replace(/₹/g, "").replace(/(\d),(?=\d)/g, "$1").match(/-?\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) : undefined;
+};
 const specValue = (row, key) => {
   const value = row[key];
   if (value === undefined || value === null || text(value) === "") return undefined;
-  return numberTemplateKeys.has(key) ? number(value) : value;
+  return numberTemplateKeys.has(key) ? parseBulkNumber(value) : value;
+};
+/** "1,2&3 BHK" → 3, "4 BHK" → 4. */
+const bhkFromConfig = (value) => {
+  const counts = (text(value).match(/\d+/g) || []).map(Number).filter((n) => n > 0 && n < 20);
+  return counts.length ? Math.max(...counts) : undefined;
 };
 const specsFromTemplateRow = (row) => {
   const specs = {};
@@ -543,8 +574,33 @@ const specsFromTemplateRow = (row) => {
     const value = specValue(row, key);
     if (value !== undefined) specs[key] = value;
   }
-  if (specs.builtUpArea === undefined && row.area !== undefined) specs.builtUpArea = number(row.area);
+  if (specs.builtUpArea === undefined && row.area !== undefined) specs.builtUpArea = parseBulkNumber(row.area);
+  if (specs.bhk === undefined) {
+    const bhk = bhkFromConfig(specs.bhkConfig) ?? (specs.bedrooms > 0 ? specs.bedrooms : undefined);
+    if (bhk !== undefined) specs.bhk = bhk;
+  }
   return specs;
+};
+/** Lower bound of a free-text amount such as "8 – 12 Lakhs" or "1.5 Cr onwards". */
+const amountFromText = (value) => {
+  const raw = text(value).toLowerCase();
+  const first = parseBulkNumber(raw);
+  if (!(first > 0) || typeof value === "number") return first > 0 ? first : undefined;
+  if (first >= 1000) return first;
+  if (/\b(cr|crore)s?\b/.test(raw)) return first * 10000000;
+  if (/\b(lakh|lac|lacs|l)s?\b/.test(raw)) return first * 100000;
+  return first;
+};
+/**
+ * Sheets often omit a total Price, so fall back to rate × area, then the property value, lease price
+ * or budget range — the listing should not read ₹0 when the sheet has any figure.
+ */
+const bulkRowPrice = (row, specs) => {
+  const price = parseBulkPrice(row.price);
+  if (price) return price;
+  const area = specs.builtUpArea || specs.plotArea || specs.carpetArea || specs.totalArea || specs.landArea;
+  if (specs.pricePerSqft > 0 && area > 0) return Math.round(specs.pricePerSqft * area);
+  return specs.totalPropertyValue || specs.saleLeasePrice || amountFromText(specs.budgetRange) || 0;
 };
 const normalizeType = (value) => {
   const raw = text(value);
@@ -779,7 +835,9 @@ const mediaFromBulkRow = (row) => {
     floorPlanUrl: publishableMediaUrl(row.floorPlanUrl) || publishableMediaUrl(row.layoutImageURL) || publishableMediaUrl(row.layoutImageUrl)
   };
 };
-const mapBulkRowToProperty = (row, jobReferenceId, index, importJobId = null) => ({
+const mapBulkRowToProperty = (row, jobReferenceId, index, importJobId = null) => {
+  const specs = specsFromTemplateRow(row);
+  return {
   referenceId: buildReferenceId(jobReferenceId, row, index),
   title: text(row.title),
   description: text(row.description),
@@ -804,10 +862,10 @@ const mapBulkRowToProperty = (row, jobReferenceId, index, importJobId = null) =>
     latitude: number(row.latitude),
     longitude: number(row.longitude)
   },
-  // Sheets without a Price column (only rate/sqft etc.) persist as 0 — not a validation error.
-  price: parseBulkPrice(row.price) || 0,
+  // Without a Price column the rate × area estimate is used; with neither the listing persists as 0.
+  price: bulkRowPrice(row, specs),
   isNegotiable: bool(row.isNegotiable || row.negotiable),
-  specs: specsFromTemplateRow(row),
+  specs,
   amenities: list(row.amenities),
   highlights: list(row.highlights),
   media: mediaFromBulkRow(row),
@@ -817,7 +875,8 @@ const mapBulkRowToProperty = (row, jobReferenceId, index, importJobId = null) =>
     connectivity: list(row.advantagesConnectivity)
   },
   nearbyPlaces: jsonArray(row.nearbyPlaces)
-});
+  };
+};
 const csvList = (value) => Array.isArray(value) ? value.filter(Boolean).join(", ") : text(value);
 const propertyToTemplateRow = (property) => ({
   propertyId: String(property._id || property.id || ""),

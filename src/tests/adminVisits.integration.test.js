@@ -88,6 +88,43 @@ describe("admin visit actions", () => {
     expect(complete.body.data.feedback.buyerInterest).toBe("interested");
   });
 
+  test("a visit booked by an admin shows for the customer, and one booked by the customer shows for the admin", async () => {
+    const { user, token: customerToken } = await seedCustomer({ name: "Priya Raman" });
+    const admin = await seedAdmin({ permissions: ["visits.read", "visits.write"] });
+    const property = await seedProperty({ title: "Lake View Villa" });
+    const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+
+    const adminBooked = await request(app)
+      .post("/api/v1/admin/visits")
+      .set("Authorization", bearer(admin.token))
+      .send({ buyerId: String(user._id), propertyId: String(property._id), visitDate: day(3), visitTime: "2:00 PM", visitType: "physical" });
+    expect(adminBooked.status).toBe(201);
+
+    const mine = await request(app).get("/api/v1/me/visits").set("Authorization", bearer(customerToken));
+    expect(mine.status).toBe(200);
+    expect(mine.body.data.map((visit) => String(visit._id))).toContain(String(adminBooked.body.data._id));
+
+    const customerBooked = await request(app)
+      .post("/api/v1/visits")
+      .set("Authorization", bearer(customerToken))
+      .send({ propertyId: String(property._id), visitDate: day(4), visitTime: "11:00 AM", visitType: "physical" });
+    expect(customerBooked.status).toBe(201);
+
+    const adminList = await request(app)
+      .get(`/api/v1/admin/visits?buyerId=${user._id}&propertyId=${property._id}`)
+      .set("Authorization", bearer(admin.token));
+    expect(adminList.status).toBe(200);
+    const listed = adminList.body.data.find((visit) => String(visit._id) === String(customerBooked.body.data._id));
+    expect(listed.buyerSnapshot.name).toBe("Priya Raman");
+    expect(listed.propertySnapshot.title).toBe("Lake View Villa");
+
+    const legacy = await seedVisit(user._id, property._id, { visitDate: new Date(Date.now() + 5 * 86400000), buyerSnapshot: {}, propertySnapshot: {} });
+    const detail = await request(app).get(`/api/v1/admin/visits/${legacy._id}`).set("Authorization", bearer(admin.token));
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.buyerSnapshot.name).toBe("Priya Raman");
+    expect(detail.body.data.propertySnapshot.title).toBe("Lake View Villa");
+  });
+
   test("rejects invalid state transitions with a descriptive error", async () => {
     const { user } = await seedCustomer();
     const admin = await seedAdmin({ permissions: ["enquiries.read", "enquiries.write"] });

@@ -425,6 +425,9 @@ export const service = {
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
       .slice(0, 10);
     const updated = await baseService.update(id, { pushDevices: trimmed }, actor, req);
+    // A device belongs to whoever signed in on it last: stop the previous account's pushes reaching it.
+    const { User } = await import("./users.model.js");
+    await User.updateMany({ _id: { $ne: user._id }, "pushDevices.token": data.token }, { $pull: { pushDevices: { token: data.token } } });
 
     const tokenHash = createHash("sha256").update(data.token).digest("hex");
     await Device.findOneAndUpdate(

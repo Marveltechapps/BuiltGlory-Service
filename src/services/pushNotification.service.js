@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { User } from "../modules/users/users.model.js";
+import { Device } from "../modules/users/users.device.model.js";
 import { sendFcmToTokens } from "./firebase.service.js";
 import { logger } from "../config/logger.js";
 import { buildCanonicalNotificationFields, isMasterDeepLink } from "../constants/notificationCatalog.js";
@@ -28,7 +30,12 @@ export const resolvePushTokens = async (notification) => {
 };
 
 export const removeInvalidPushTokens = async (userId, invalidTokens = []) => {
-  if (!userId || !invalidTokens.length) return;
+  if (!invalidTokens.length) return;
+  await Device.updateMany(
+    { tokenHash: { $in: invalidTokens.map((token) => createHash("sha256").update(token).digest("hex")) }, invalidatedAt: null },
+    { $set: { invalidatedAt: new Date(), invalidReason: "fcm_unregistered" } }
+  );
+  if (!userId) return;
   const user = await User.findById(userId).lean();
   if (!user?.pushDevices?.length) return;
   const invalid = new Set(invalidTokens);

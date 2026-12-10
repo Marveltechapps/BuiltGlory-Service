@@ -70,8 +70,47 @@ const normalizeVisitLanguage = (value) => {
   return VISIT_LANGUAGES[raw.toLowerCase()] || (["English", "Tamil", "Hindi", "Kannada"].includes(raw) ? raw : null);
 };
 const propertyLocation = (property) => [property?.address?.locality || property?.address?.line1, property?.address?.city].filter(Boolean).join(", ");
+const buyerSnapshotOf = (buyer) => ({ name: buyer?.name, phone: buyer?.phone, email: buyer?.email, userType: buyer?.userType });
+const propertySnapshotOf = (property) => ({
+  title: property?.title,
+  price: property?.price,
+  type: property?.type,
+  location: propertyLocation(property),
+  city: property?.address?.city,
+  coverPhoto: property?.media?.coverPhoto || property?.media?.photos?.[0] || undefined
+});
+/** Visits booked from the apps before snapshots were stored have no buyer/property names; fill them for the dashboard. */
+const withSnapshots = async (visits) => {
+  const rows = visits.map((visit) => (typeof visit?.toObject === "function" ? visit.toObject() : visit));
+  const missingBuyers = rows.filter((row) => !row.buyerSnapshot?.name).map((row) => row.buyerId);
+  const missingProperties = rows.filter((row) => !row.propertySnapshot?.title).map((row) => row.propertyId);
+  if (!missingBuyers.length && !missingProperties.length) return rows;
+  const [buyers, properties] = await Promise.all([
+    missingBuyers.length ? User.find({ _id: { $in: missingBuyers } }).select("name phone email userType").lean() : [],
+    missingProperties.length ? Property.find({ _id: { $in: missingProperties } }).select("title price type address media.coverPhoto media.photos").lean() : []
+  ]);
+  const buyerById = new Map(buyers.map((buyer) => [String(buyer._id), buyer]));
+  const propertyById = new Map(properties.map((property) => [String(property._id), property]));
+  return rows.map((row) => {
+    const buyer = buyerById.get(String(row.buyerId));
+    const property = propertyById.get(String(row.propertyId));
+    return {
+      ...row,
+      ...(buyer ? { buyerSnapshot: { ...buyerSnapshotOf(buyer), ...(row.buyerSnapshot || {}), name: buyer.name } } : {}),
+      ...(property ? { propertySnapshot: { ...propertySnapshotOf(property), ...(row.propertySnapshot || {}), title: property.title } } : {})
+    };
+  });
+};
 export const service = {
   ...baseService,
+  async list(query, actor) {
+    const result = await baseService.list(query, actor);
+    return { ...result, data: await withSnapshots(result.data) };
+  },
+  async get(id, actor) {
+    const [visit] = await withSnapshots([await baseService.get(id, actor)]);
+    return visit;
+  },
   async listMine(actor, query = {}) {
     const { page, limit, skip } = getPagination(query);
     const filter = { buyerId: actor.id, isDeleted: { $ne: true } };
@@ -145,7 +184,7 @@ export const service = {
     if (actor?.type === "admin" && !buyerId) throw domainError("buyerId is required to schedule a visit.");
     const buyer = await User.findById(buyerId);
     if (!buyer || buyer.isBlocked || buyer.isActive === false) throw domainError("Blocked or inactive customers cannot schedule visits.");
-    await ensureSchedulableProperty(data.propertyId, data.visitType);
+    const property = await ensureSchedulableProperty(data.propertyId, data.visitType);
     if (visitDateTime(data) <= new Date()) throw domainError("Visit date and time must be in the future.");
     await assertSlotAvailable(data);
     const preferredLanguage = normalizeVisitLanguage(data.language || data.preferredLanguage);
@@ -156,10 +195,11 @@ export const service = {
       ...visitBody,
       preferredLanguage,
       buyerId: buyer._id,
+      buyerSnapshot: buyerSnapshotOf(buyer),
+      propertySnapshot: propertySnapshotOf(property),
       ...(actor?.type === "admin" ? { assignedAdmin: data.assignedAdmin || actor.id } : {})
     }, actor);
     await Property.updateOne({ _id: data.propertyId }, { $inc: { "metrics.visits": 1 } });
-    const property = await Property.findById(data.propertyId).select("acquisitionId").lean();
     if (property?.acquisitionId) {
       const acquisition = await Acquisition.findById(property.acquisitionId).select("sellRequestId").lean();
       if (acquisition?.sellRequestId) await SellRequest.updateOne({ _id: acquisition.sellRequestId }, { $inc: { "metrics.visitCount": 1 } });
