@@ -162,15 +162,41 @@ const RECORD_RESOURCES = {
   visits: ["visits"],
   buyEnquiries: ["enquiries", "deals"],
   salesDeals: ["deals"],
-  sellRequests: ["deals"]
+  sellRequests: ["deals", "listings"],
+  acquisitions: ["deals", "listings"],
+  payments: ["payments", "deals"],
+  customerRequests: ["requests"]
 };
 
-const publishRecordChange = (collection, doc) => {
+const REF_TYPES = {
+  visits: "visit",
+  buyEnquiries: "buy_enquiry",
+  salesDeals: "sales_deal",
+  sellRequests: "sell_request",
+  acquisitions: "acquisition",
+  payments: "payment",
+  customerRequests: "customer_request"
+};
+
+/** Record ids a change touches, so each screen refetches only when its own record changed. */
+export const recordRefs = (collection, doc) => {
+  if (!doc?._id) return [];
+  const refs = [{ type: REF_TYPES[collection] || collection, id: doc._id }];
+  if (doc.dealId) refs.push({ type: "sales_deal", id: doc.dealId });
+  if (doc.sourceEnquiryId) refs.push({ type: "buy_enquiry", id: doc.sourceEnquiryId });
+  if (doc.enquiryId) refs.push({ type: "buy_enquiry", id: doc.enquiryId });
+  if (doc.sellRequestId) refs.push({ type: "sell_request", id: doc.sellRequestId });
+  if (doc.acquisitionId) refs.push({ type: "acquisition", id: doc.acquisitionId });
+  if (doc.entityType && doc.entityId) refs.push({ type: doc.entityType, id: doc.entityId });
+  return refs;
+};
+
+export const publishRecordChange = (collection, doc) => {
   const resources = RECORD_RESOURCES[collection];
-  const userId = doc?.buyerId || doc?.sellerId;
+  const userId = doc?.buyerId || doc?.sellerId || doc?.customerId || doc?.userId;
   if (!resources || !userId) return;
   import("../realtime/chatSocket.js")
-    .then((mod) => mod.publishCustomerRecords(userId, resources))
+    .then((mod) => mod.publishCustomerRecords(userId, resources, recordRefs(collection, doc)))
     .catch(() => {});
 };
 

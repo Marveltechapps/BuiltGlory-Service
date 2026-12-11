@@ -3,7 +3,7 @@ import { jest } from "@jest/globals";
 import { setupIntegrationDb, seedAdmin } from "../helpers/integrationHarness.js";
 import { env } from "../../config/env.js";
 import {
-  api, col, oid, expectStatus, otpLogin, completeKyc, listedProperty, openDeal, tokenAmountSetting, find
+  api, col, oid, expectStatus, otpLogin, completeKyc, listedProperty, openTokenDeal, tokenAmountSetting, find
 } from "./qaHelpers.js";
 
 jest.setTimeout(180_000);
@@ -21,16 +21,15 @@ describe("Reports reconciliation", () => {
 
     const buyerA = await otpLogin();
     await completeKyc(buyerA, adminToken);
-    const { dealId: dealA } = await openDeal(buyerA, listed[0].propertyId, adminToken);
+    const { dealId: dealA } = await openTokenDeal(buyerA, listed[0].propertyId, adminToken);
     const payA = expectStatus(await api("post", "/payments/token", buyerA.token).send({ dealId: dealA, amount: tokenAmount, method: "upi" }), 201, "token-a");
     expectStatus(await api("patch", `/admin/payments/${payA.body.data._id}/verify`, adminToken).send({ decision: "paid" }), 200, "verify-a");
 
     const buyerB = await otpLogin();
     await completeKyc(buyerB, adminToken);
-    const { dealId: dealB } = await openDeal(buyerB, listed[1].propertyId, adminToken);
+    const { dealId: dealB } = await openTokenDeal(buyerB, listed[1].propertyId, adminToken, 2850000);
     const payB = expectStatus(await api("post", "/payments/token", buyerB.token).send({ dealId: dealB, amount: tokenAmount, method: "bank" }), 201, "token-b");
     expectStatus(await api("patch", `/admin/payments/${payB.body.data._id}/verify`, adminToken).send({ decision: "paid" }), 200, "verify-b");
-    expectStatus(await api("patch", `/admin/sales/deals/${dealB}/stage`, adminToken).send({ stage: "token_payment", agreedPrice: 2850000 }), 200, "token-stage");
     expectStatus(await api("patch", `/admin/sales/deals/${dealB}/payment-plan`, adminToken).send({ paymentType: "full", totalPaid: 2850000 }), 200, "payment-plan");
     expectStatus(await api("patch", `/admin/sales/deals/${dealB}/stage`, adminToken).send({ stage: "full_payment" }), 200, "full");
     expectStatus(await api("patch", `/admin/sales/deals/${dealB}/stage`, adminToken).send({ stage: "documentation" }), 200, "docs");

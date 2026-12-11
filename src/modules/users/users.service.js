@@ -398,7 +398,31 @@ export const service = {
       if (missing.length) throw domainError("Required KYC documents are missing.", missing.map((field) => ({ field, message: "Required KYC document is not verified." })));
     }
     if (kycStatus === "rejected" && !data.notes && !docs.some((doc) => doc.rejectionReason)) throw domainError("Rejected KYC requires a rejection reason.");
-    return baseService.update(id, { kycDocuments: docs, kycStatus, kycVerifiedAt: kycStatus === "verified" ? new Date() : user.kycVerifiedAt, kycRejectionReason: kycStatus === "rejected" ? data.notes : null }, actor, req);
+    const previousStatus = user.kycStatus;
+    const updated = await baseService.update(id, { kycDocuments: docs, kycStatus, kycVerifiedAt: kycStatus === "verified" ? new Date() : user.kycVerifiedAt, kycRejectionReason: kycStatus === "rejected" ? data.notes : null }, actor, req);
+    import("../../realtime/chatSocket.js")
+      .then((mod) => mod.publishCustomerRecords(id, ["profile", "enquiries", "deals"]))
+      .catch(() => {});
+    if (kycStatus !== previousStatus && ["verified", "rejected"].includes(kycStatus)) {
+      const verified = kycStatus === "verified";
+      const title = verified ? "KYC verified" : "KYC rejected";
+      const message = verified
+        ? "Your KYC documents have been verified. You can continue with your purchase."
+        : `Your KYC was rejected${data.notes ? `: ${data.notes}` : ""}. Please upload your documents again.`;
+      const event = verified ? "kyc_verified" : "kyc_rejected";
+      import("../../services/notification.service.js")
+        .then(({ enqueueInAppAndPush }) => enqueueInAppAndPush({
+          userId: user._id,
+          event,
+          recipient: String(user._id),
+          templateId: event,
+          title,
+          message,
+          payload: { title, message, body: message, status: kycStatus, screen: "profile", createdAt: new Date().toISOString() }
+        }))
+        .catch((error) => logger.warn({ event: "kyc_notification_failed", userId: String(user._id), error: error?.message }));
+    }
+    return updated;
   },
   async updateFema(id, data, actor, req) {
     const user = await repository.findById(id);

@@ -52,11 +52,28 @@ describe("business service branch coverage", () => {
 
     const listed = await seedSellRequest(user._id, { status: "new", askingPrice: 8500000 });
     const open = await seedAcquisition(listed._id, user._id, { askingPrice: 8500000, builtgloryOffer: undefined, valuation: undefined });
+    await expect(sellRequestService.sellerOfferDecision(open.sellRequestId, { decision: "accepted" }, actor, {})).rejects.toThrow("No Builtglory offer");
+    await models.Acquisition.updateOne({ _id: open._id }, { $set: { stage: "negotiation", builtgloryOffer: 8200000 } });
     const countered = await sellRequestService.sellerOfferDecision(open.sellRequestId, { decision: "countered", counterAmount: 8800000, notes: "Nearby sale" }, actor, {});
-    expect(countered.offer.amount).toBe(8500000);
+    expect(countered.offer.amount).toBe(8200000);
     expect(countered.offer.counterAmount).toBe(8800000);
     expect(countered.offer.status).toBe("seller_countered");
+    expect(countered.offer.actionable).toBe(false);
+    expect(countered.acquisition.stage).toBe("negotiation");
     await expect(sellRequestService.sellerOfferDecision(open.sellRequestId, { decision: "accepted" }, actor, {})).rejects.toThrow("already been decided");
+
+    const admin = { type: "admin", id: user._id, role: "super_admin" };
+    const revisedOffer = { id: "offer-revised", offeredBy: "builtglory", amount: 8600000, offeredAt: new Date().toISOString(), notes: "", status: "active" };
+    await acquisitionService.update(open._id, { negotiation: { offers: [revisedOffer] } }, admin, {});
+    const revised = await sellRequestService.sellerActivity(open.sellRequestId, actor);
+    expect(revised.offer).toEqual(expect.objectContaining({ amount: 8600000, offerId: "offer-revised", actionable: true }));
+    expect(revised.acquisition.builtgloryOffer).toBe(8600000);
+    expect(revised.acquisition.negotiation.offers.some((offer) => offer.offeredBy === "seller" && offer.amount === 8800000)).toBe(true);
+    await expect(sellRequestService.sellerOfferDecision(open.sellRequestId, { decision: "accepted", offerId: "offer-stale" }, actor, {})).rejects.toThrow("replaced");
+    const accepted = await sellRequestService.sellerOfferDecision(open.sellRequestId, { decision: "accepted", offerId: "offer-revised" }, actor, {});
+    expect(accepted.acquisition.stage).toBe("negotiation");
+    expect(accepted.acquisition.agreedPrice).toBe(8600000);
+    expect(accepted.offer.status).toBe("seller_accepted");
   });
 
   test("acquisition service rejects invalid gates and converts acquired assets", async () => {

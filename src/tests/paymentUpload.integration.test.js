@@ -18,7 +18,7 @@ describe("payment and upload integration", () => {
   test("customer creates token payment idempotently and lists own payments", async () => {
     const { user, token } = await seedCustomer();
     const property = await seedProperty();
-    const deal = await seedSalesDeal(user._id, property._id);
+    const deal = await seedSalesDeal(user._id, property._id, { stage: "token_payment" });
 
     const first = await request(app)
       .post("/api/v1/payments/token")
@@ -46,7 +46,7 @@ describe("payment and upload integration", () => {
   test("duplicate pending token payments for the same deal are reused", async () => {
     const { user, token } = await seedCustomer();
     const property = await seedProperty();
-    const deal = await seedSalesDeal(user._id, property._id);
+    const deal = await seedSalesDeal(user._id, property._id, { stage: "token_payment" });
 
     const first = await request(app)
       .post("/api/v1/payments/token")
@@ -65,7 +65,7 @@ describe("payment and upload integration", () => {
   test("manual token payment stays pending and is never auto-marked paid", async () => {
     const { user, token } = await seedCustomer();
     const property = await seedProperty();
-    const deal = await seedSalesDeal(user._id, property._id);
+    const deal = await seedSalesDeal(user._id, property._id, { stage: "token_payment" });
 
     const res = await request(app)
       .post("/api/v1/payments/token")
@@ -84,7 +84,7 @@ describe("payment and upload integration", () => {
     const { user, token } = await seedCustomer();
     const admin = await seedAdmin({ permissions: ["sales.read", "sales.write"] });
     const property = await seedProperty();
-    const deal = await seedSalesDeal(user._id, property._id);
+    const deal = await seedSalesDeal(user._id, property._id, { stage: "token_payment" });
 
     const created = await request(app)
       .post("/api/v1/payments/token")
@@ -119,7 +119,7 @@ describe("payment and upload integration", () => {
     const { user, token } = await seedCustomer();
     const admin = await seedAdmin({ permissions: ["sales.read", "sales.write"] });
     const property = await seedProperty();
-    const deal = await seedSalesDeal(user._id, property._id);
+    const deal = await seedSalesDeal(user._id, property._id, { stage: "token_payment" });
 
     const created = await request(app)
       .post("/api/v1/payments/token")
@@ -147,7 +147,7 @@ describe("payment and upload integration", () => {
   test("removed payment webhook does not mark a payment paid", async () => {
     const { user } = await seedCustomer();
     const property = await seedProperty();
-    const deal = await seedSalesDeal(user._id, property._id);
+    const deal = await seedSalesDeal(user._id, property._id, { stage: "token_payment" });
     const paymentId = new models.Payment.base.Types.ObjectId();
     await models.Payment.collection.insertOne({
       _id: paymentId,

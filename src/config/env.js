@@ -57,6 +57,8 @@ const schema = z
     REDIS_CONNECT_TIMEOUT_MS: intFromEnv(10_000, 200, 60_000),
     REDIS_MAX_RECONNECT_ATTEMPTS: intFromEnv(8, 1, 50),
     REDIS_RECONNECT_PROBE_MS: intFromEnv(15_000, 250, 120_000),
+    /** Development only: switch to the single-process memory store when Redis is unreachable at startup. Ignored in production/staging. */
+    REDIS_DEV_MEMORY_FALLBACK: boolFromEnv.default(true),
     /** When false, rediss:// accepts self-signed / private CA (rarely needed). Default true. */
     REDIS_TLS_REJECT_UNAUTHORIZED: boolFromEnv.default(true),
     CORS_ORIGINS: z.string().default(""),

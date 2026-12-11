@@ -9,7 +9,7 @@ import { service as adminSettingsService } from "../adminSettings/adminSettings.
 import { conflict, domainError, unauthorized } from "./payments.error.js";
 import { writeAuditLog } from "../../services/audit.service.js";
 import { withTransaction } from "../../database/transactions.js";
-import { notifyLifecycle } from "../../services/service.factory.js";
+import { notifyLifecycle, publishRecordChange } from "../../services/service.factory.js";
 
 const baseService = createService({ collection: "payments", repository, workflowField: "status", workflowMap: "paymentStatus", ownerField: "userId" });
 const confirmableStatuses = new Set(["created", "pending"]);
@@ -150,7 +150,8 @@ export const service = {
   ...baseService,
   async create(data, actor) {
     if (!(Number(data.amount) > 0)) throw domainError("Payment amount must be positive.");
-    const deal = data.dealId ? await SalesDeal.findById(data.dealId) : null;
+    const deal = data.dealId ? await SalesDeal.findOne({ _id: data.dealId, isDeleted: { $ne: true } }) : null;
+    if (data.dealId && !deal) throw domainError("Sales deal was not found.");
     if (deal && String(deal.buyerId) !== String(actor?.id)) throw domainError("Payment deal does not belong to the customer.");
     const type = data.type || "token";
     if (data.method && !manualMethods.has(data.method)) throw domainError("Choose bank, UPI, cheque, or cash.");
@@ -159,6 +160,12 @@ export const service = {
     if (openPayment) return openPayment;
     const paidPayment = await repository.findOne({ dealId: data.dealId, userId: actor?.id, type, status: "paid" });
     if (paidPayment) return paidPayment;
+    // The admin opens Token Payment only after the buyer agreed a price; a token submitted earlier
+    // would sit unverifiable while the pipeline still shows negotiation.
+    if (type === "token" && deal) {
+      if (deal.stage !== "token_payment") throw domainError("Token payment opens after Builtglory moves your deal to the token payment stage.");
+      if (deal.financials?.tokenPaid) throw domainError("The token for this deal is already recorded.");
+    }
     let idempotencyKey = data.idempotencyKey;
     if (idempotencyKey) {
       const existing = await repository.findOne({ idempotencyKey, userId: actor?.id });
@@ -200,7 +207,9 @@ export const service = {
       idempotencyKey,
       ...(couponCode ? { couponCode } : {})
     }, actor);
-    return repository.update(payment._id, { status: "pending" });
+    const submitted = await repository.update(payment._id, { status: "pending" });
+    publishRecordChange("payments", submitted);
+    return submitted;
   },
   async cancel(id, actor, req) {
     const payment = await repository.findById(id);
@@ -220,16 +229,23 @@ export const service = {
         verifiedBy: actor.id,
         verifiedAt: new Date(),
         rejectedAt: new Date(),
+        rejectionReason: verificationNotes,
         failureReason: verificationNotes
       });
     }
     if (decision !== "paid") throw domainError("Decision must be paid or rejected.");
+    if (payment.type === "token" && payment.dealId) {
+      const deal = await SalesDeal.findById(payment.dealId).select("stage").lean();
+      if (deal && deal.stage !== "token_payment") {
+        throw domainError("Move the deal to Token Payment before verifying its token payment, or reject this payment.");
+      }
+    }
     const verifiedAt = new Date();
     const notesText = verificationNotes || "Verified by admin after manual confirmation.";
     // One transaction: CAS claim of pending→paid + atomic property reserve (QA-BUG-005 / QA-BUG-006).
     // Do not use a plain transition-then-side-effect path: MongoDB transaction retries would
     // re-run markDealTokenPaid after status is already paid and inflate totalPaid.
-    return withTransaction(async (session) => {
+    const verified = await withTransaction(async (session) => {
       const sessionOpt = session ? { session } : undefined;
       const updated = await repository.Model.findOneAndUpdate(
         { _id: id, status: { $in: [...confirmableStatuses] }, isDeleted: { $ne: true } },
@@ -265,6 +281,8 @@ export const service = {
       }
       return updated;
     });
+    publishRecordChange("payments", verified);
+    return verified;
   },
   async recordAdminOffline({ dealId, amount, method, reference, proofUrl, proofDocumentId, notes }, actor, req) {
     if (actor?.type !== "admin") throw unauthorized("Admin access is required to record offline payments.");

@@ -1,4 +1,5 @@
-import { createService } from "../../services/service.factory.js";
+import { createService, publishRecordChange } from "../../services/service.factory.js";
+import { currentSellerOffer, sellerDecidedOffer } from "../acquisitions/acquisitions.offers.js";
 import { repository } from "./sellRequests.repository.js";
 import { User } from "../users/users.model.js";
 import { Admin } from "../admins/admins.model.js";
@@ -22,6 +23,7 @@ import { advisorSummaryById } from "../../services/advisor.service.js";
 import { normalizeRegistrationAppointment, offerDeadlineFor } from "../../utils/dealSchedule.js";
 const baseService = createService({ collection: "sellRequests", repository, workflowField: "status", workflowMap: "sellRequestStatus", ownerField: "sellerId" });
 const clean = { isDeleted: { $ne: true } };
+const SELLER_CONFIRMED_DEAL_STAGES = ["token_to_seller", "documentation", "seller_payout"];
 const fallbackRates = {
   chennai: 7200,
   bengaluru: 9500,
@@ -406,6 +408,11 @@ export const service = {
     const amount = offerAmountFor(sellRequest, acquisition);
     const advisorId = acquisition?.assignedTo || sellRequest.assignedTo;
     const assignedAdvisor = await advisorSummaryById(advisorId);
+    const openOffer = acquisition?.stage === "negotiation" ? currentSellerOffer(acquisition) : null;
+    const offerDeadline = offerDeadlineFor(acquisition);
+    const offerActionable = Boolean(openOffer
+      && !sellerDecidedOffer(acquisition.negotiation, openOffer.id)
+      && !(offerDeadline && new Date(offerDeadline).getTime() <= Date.now()));
     return {
       sellRequest,
       acquisition,
@@ -413,11 +420,13 @@ export const service = {
       assignedAdvisor,
       availability: sellRequest.sellerAvailability || [],
       offer: amount ? {
-        amount,
-        status: ["seller_accepted", "seller_countered"].includes(acquisition?.negotiation?.status)
+        amount: openOffer?.amount || amount,
+        offerId: openOffer?.id || null,
+        actionable: offerActionable,
+        status: ["seller_accepted", "seller_countered", "seller_rejected"].includes(acquisition?.negotiation?.status)
           ? acquisition.negotiation.status
           : (acquisition?.negotiation?.sellerDecision?.decision || acquisition?.negotiation?.status || acquisition?.stage || sellRequest.status),
-        expiresAt: offerDeadlineFor(acquisition),
+        expiresAt: offerDeadline,
         counterAmount: acquisition?.negotiation?.sellerDecision?.counterAmount || acquisition?.negotiation?.counterAmount || null,
         notes: acquisition?.negotiation?.sellerDecision?.notes || acquisition?.negotiation?.notes || null
       } : null,
@@ -631,33 +640,51 @@ export const service = {
       }))
     };
   },
+  /**
+   * Seller answers the latest Builtglory offer. The acquisition stage is admin-controlled:
+   * accepting records the agreed price, and the admin then confirms the deal to move to seller token.
+   */
   async sellerOfferDecision(id, data, actor, req) {
     const sellRequest = await assertSellerOwner(id, actor);
-    let acquisition = await Acquisition.findOne({ sellRequestId: sellRequest._id, sellerId: actor.id, ...clean }).sort({ createdAt: -1 });
-    if (!acquisition) acquisition = await ensureAcquisitionForSellRequest(sellRequest, actor);
-    if (!acquisition) throw domainError("No seller offer is available for this sell request yet.");
-    const amount = offerAmountFor(sellRequest, acquisition);
-    if (!amount) throw domainError("No valid offer amount is available for this sell request yet.");
-    const priorDecision = acquisition.negotiation?.sellerDecision?.decision;
-    if (priorDecision === "accepted" || priorDecision === "countered") throw domainError("This offer has already been decided.");
+    const acquisition = await Acquisition.findOne({ sellRequestId: sellRequest._id, sellerId: actor.id, ...clean }).sort({ createdAt: -1 });
+    if (!acquisition || acquisition.stage !== "negotiation") throw domainError("No Builtglory offer is open for this sell request yet.");
+    const offer = currentSellerOffer(acquisition);
+    if (!offer) throw domainError("No Builtglory offer is open for this sell request yet.");
+    if (data.offerId && data.offerId !== offer.id) throw domainError("This offer was replaced by a newer offer. Refresh to see it.");
+    if (sellerDecidedOffer(acquisition.negotiation, offer.id)) throw domainError("This offer has already been decided.");
     const deadline = acquisition.negotiation?.deadline;
     if (deadline && new Date(deadline).getTime() <= Date.now()) throw domainError("This offer has expired. Contact BuiltGlory to continue.");
-    const before = acquisition.toObject();
     const decision = data.decision;
-    const sellerDecision = { decision, counterAmount: data.counterAmount, notes: data.notes, decidedAt: new Date(), actorId: actor?.id };
-    acquisition.negotiation = { ...(acquisition.negotiation?.toObject?.() || acquisition.negotiation || {}), sellerDecision, status: decision === "accepted" ? "seller_accepted" : "seller_countered" };
-    acquisition.lastActivityAt = new Date();
+    const counterAmount = decision === "countered" ? Number(data.counterAmount) : null;
+    if (decision === "countered" && !(counterAmount > 0)) throw domainError("Counter offer requires a positive amount.");
+    const notes = String(data.notes || "").trim() || null;
+    const decidedAt = new Date();
+    const before = acquisition.toObject();
+    const negotiation = { ...(before.negotiation || {}) };
+    const offerStatus = { accepted: "accepted", countered: "countered", rejected: "rejected" }[decision];
+    const offers = (Array.isArray(negotiation.offers) ? negotiation.offers : []).map((item) => (
+      String(item?.id) === offer.id ? { ...item, status: offerStatus, respondedAt: decidedAt, respondedBy: "seller" } : item
+    ));
+    if (counterAmount) {
+      offers.unshift({ id: `seller-${decidedAt.getTime()}`, offeredBy: "seller", amount: counterAmount, offeredAt: decidedAt.toISOString(), notes: notes || "", status: "active", source: "customer" });
+    }
+    negotiation.offers = offers;
+    negotiation.sellerDecision = { offerId: offer.id, amount: offer.amount, decision, counterAmount, notes, decidedAt, actorId: actor?.id };
+    negotiation.status = `seller_${decision}`;
+    negotiation.counterAmount = counterAmount;
+    const $set = { negotiation, lastActivityAt: decidedAt };
     if (decision === "accepted") {
-      acquisition.agreedPrice = acquisition.agreedPrice || acquisition.negotiation?.agreedPrice || amount;
-      if (acquisition.stage === "negotiation") acquisition.stage = "token_to_seller";
+      $set.agreedPrice = offer.amount;
+      negotiation.agreedPrice = offer.amount;
     }
-    if (decision === "countered") {
-      if (!(Number(data.counterAmount) > 0)) throw domainError("Counter offer requires a positive amount.");
-      acquisition.negotiation.counterAmount = Number(data.counterAmount);
-      if (["pending_review", "site_inspection", "valuation"].includes(acquisition.stage)) acquisition.stage = "negotiation";
-    }
-    await acquisition.save();
-    await writeAuditLog({ actor, action: `sellRequests.offer_${decision}`, resourceType: "sellRequests", resourceId: sellRequest._id, before, after: acquisition.toObject(), req });
+    const updated = await Acquisition.findOneAndUpdate(
+      { _id: acquisition._id, stage: "negotiation", updatedAt: acquisition.updatedAt },
+      { $set },
+      { returnDocument: "after" }
+    );
+    if (!updated) throw domainError("This offer changed while you were answering. Refresh and try again.");
+    await writeAuditLog({ actor, action: `sellRequests.offer_${decision}`, resourceType: "sellRequests", resourceId: sellRequest._id, before, after: updated.toObject(), req });
+    publishRecordChange("acquisitions", updated);
     return this.sellerActivity(id, actor);
   },
   async sellerDocuments(id, actor) {
@@ -707,18 +734,21 @@ export const service = {
     const sellRequest = await assertSellerOwner(id, actor);
     const acquisition = await Acquisition.findOne({ sellRequestId: sellRequest._id, sellerId: actor.id, ...clean }).sort({ createdAt: -1 });
     if (!acquisition) throw domainError("No deal is linked to this listing yet.");
+    if (!SELLER_CONFIRMED_DEAL_STAGES.includes(acquisition.stage)) throw domainError("Builtglory has not confirmed this deal yet.");
     const before = acquisition.toObject();
     acquisition.payout = { ...plain(acquisition.payout), sellerConfirmedAt: new Date(), sellerConfirmedBy: actor.id };
     acquisition.markModified("payout");
     acquisition.lastActivityAt = new Date();
     await acquisition.save();
     await writeAuditLog({ actor, action: "sellRequests.payout_schedule_confirmed", resourceType: "acquisitions", resourceId: acquisition._id, before, after: acquisition.toObject(), req });
+    publishRecordChange("acquisitions", acquisition);
     return this.sellerActivity(id, actor);
   },
   async confirmRegistration(id, data, actor, req) {
     const sellRequest = await assertSellerOwner(id, actor);
     const acquisition = await Acquisition.findOne({ sellRequestId: sellRequest._id, sellerId: actor.id, ...clean }).sort({ createdAt: -1 });
     if (!acquisition) throw domainError("No deal is linked to this listing yet.");
+    if (!SELLER_CONFIRMED_DEAL_STAGES.includes(acquisition.stage)) throw domainError("Builtglory has not confirmed this deal yet.");
     const documentsReady = Array.isArray(data.documentsReady) ? data.documentsReady.map((item) => String(item).trim()).filter(Boolean) : [];
     const before = acquisition.toObject();
     acquisition.documentation = {
@@ -731,6 +761,7 @@ export const service = {
     acquisition.lastActivityAt = new Date();
     await acquisition.save();
     await writeAuditLog({ actor, action: "sellRequests.registration_confirmed", resourceType: "acquisitions", resourceId: acquisition._id, before, after: acquisition.toObject(), req });
+    publishRecordChange("acquisitions", acquisition);
     return this.sellerActivity(id, actor);
   }
 };

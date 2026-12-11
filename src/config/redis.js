@@ -309,6 +309,11 @@ export const connectRedis = async () => {
   } catch (error) {
     status.lastError = status.lastError || error.message;
     status.state = client.status === "end" ? "unavailable" : "reconnecting";
+    if (!isProdLike && !env.REDIS_DEV_MEMORY_FALLBACK) {
+      // Keep reconnecting; sessions, OTP, rate limits and job locks fail closed until Redis is back.
+      logDevUnavailable();
+      return getRedisStatus();
+    }
     stopRetrying = true;
     clearProbe();
     try {

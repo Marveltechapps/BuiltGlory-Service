@@ -21,6 +21,8 @@ const roomViewers = new Map();
 const tokenHash = (token) => crypto.createHash("sha256").update(token).digest("hex");
 const supportRoom = (ticketId) => `support:${ticketId}`;
 const adminInbox = "admin:support";
+/** Every signed-in admin: pipeline screens need record changes even without support permissions. */
+const adminRecords = "admin:records";
 const sellRoom = (sellRequestId) => `sell:${sellRequestId}`;
 
 function parseToken(socket) {
@@ -116,12 +118,15 @@ export function publishSupportTicket(ticket) {
 
 const customerRoom = (userId) => `customer:${userId}`;
 
-/** Tells the owning customer and connected admins that a shared list changed. */
-export function publishCustomerRecords(userId, resources) {
+/**
+ * Tells the owning customer and connected admins that a shared list changed.
+ * `refs` names the exact records ({ type, id }) so screens refetch only when their record is affected.
+ */
+export function publishCustomerRecords(userId, resources, refs = []) {
   if (!io || !userId || !resources?.length) return;
-  const payload = { resources, userId: String(userId), at: new Date().toISOString() };
+  const payload = { resources, userId: String(userId), refs: refs.filter((ref) => ref?.type && ref?.id).map((ref) => ({ type: ref.type, id: String(ref.id) })), at: new Date().toISOString() };
   io.of("/chat").to(customerRoom(userId)).emit("records:changed", payload);
-  io.of("/chat").to(adminInbox).emit("records:changed", payload);
+  io.of("/chat").to(adminRecords).emit("records:changed", payload);
 }
 
 /**
@@ -190,6 +195,7 @@ export function initChatSocket(httpServer) {
 
   chat.on("connection", (socket) => {
     if (socket.actor.type === "admin" && actorCan(socket.actor, "support.read", "support.write")) socket.join(adminInbox);
+    if (socket.actor.type === "admin") socket.join(adminRecords);
     if (socket.actor.type === "customer") socket.join(customerRoom(socket.actor.id));
 
     socket.on("support:join", async ({ ticketId } = {}, ack) => {

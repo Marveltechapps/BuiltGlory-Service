@@ -20,7 +20,12 @@ const STAFF_UPLOAD = ["properties.write", "support.write", "users.write", "users
 const readPermissionsFor = (doc) => {
   if (doc?.purpose === "kyc" || ["pan", "aadhaar", "passport"].includes(doc?.documentType)) return ["users.kyc.review"];
   if (doc?.purpose === "payment_proof") return ["sales.read", "sales.write"];
-  if (doc?.purpose === "property_media") return ["properties.read", "properties.write"];
+  if (doc?.purpose === "property_media") {
+    // Media a buyer or seller sends for a Builtglory request is also readable by the team handling that deal.
+    if (doc.ownerType === "sales_deal") return ["properties.read", "properties.write", "sales.read"];
+    if (doc.ownerType === "sell_request" || doc.ownerType === "acquisition") return ["properties.read", "properties.write", "acquisitions.read"];
+    return ["properties.read", "properties.write"];
+  }
   if (doc?.purpose === "profile_photo") return ["users.read", "users.write"];
   return ["support.read", "properties.read", "users.read", "sales.read", "acquisitions.read"];
 };

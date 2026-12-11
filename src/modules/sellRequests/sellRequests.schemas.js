@@ -109,7 +109,8 @@ export const listSchema = z.object({
 
 export const offerDecisionSchema = z.object({
   "body": z.object({
-    "decision": z.enum(["accepted", "countered"]),
+    "decision": z.enum(["accepted", "countered", "rejected"]),
+    "offerId": z.string().trim().min(1).max(80).optional(),
     "counterAmount": z.any().optional(),
     "notes": z.union([z.string().max(1000).nullable(), z.literal("")]).optional()
   }).strict().optional(),

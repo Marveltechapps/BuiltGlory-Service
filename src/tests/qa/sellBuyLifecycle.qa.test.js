@@ -94,11 +94,17 @@ describe("QA-E2E Sell & Buy lifecycle", () => {
     const dealId = deal.body.data._id;
     expect(String((await find("salesdeals", dealId)).buyerId)).toBe(buyer.userId);
     for (const stage of ["site_visits", "negotiation"]) expectStatus(await api("patch", `/admin/sales/deals/${dealId}/stage`, adminToken).send({ stage }), 200, `deal-${stage}`);
-    expectStatus(await api("patch", `/admin/sales/deals/${dealId}/offer`, adminToken).send({ agreedPrice: 2850000 }), 200, "offer");
-    expectStatus(await api("get", `/me/deals/${dealId}`, buyer.token), 200, "buyer-deal");
+    expectStatus(await api("patch", `/admin/sales/deals/${dealId}/offer`, adminToken).send({ offeredPrice: 2850000, offerId: "offer-qa-lifecycle" }), 200, "offer");
+    const offered = expectStatus(await api("get", `/me/deals/${dealId}`, buyer.token), 200, "buyer-deal");
+    expect(offered.body.data.offers).toEqual([expect.objectContaining({ offerId: "offer-qa-lifecycle", amount: 2850000, status: "pending" })]);
+    const tokenAmount = await tokenAmountSetting();
+    expect((await api("post", "/payments/token", buyer.token).send({ dealId, amount: tokenAmount, method: "upi" })).status).toBe(422);
+    const accepted = expectStatus(await api("post", `/me/deals/${dealId}/offer-decision`, buyer.token).send({ offerId: "offer-qa-lifecycle", decision: "accepted" }), 200, "offer-accept");
+    expect(accepted.body.data.stage).toBe("negotiation");
+    expect(accepted.body.data.financials.agreedPrice).toBe(2850000);
+    expectStatus(await api("patch", `/admin/sales/deals/${dealId}/stage`, adminToken).send({ stage: "token_payment" }), 200, "deal-token_payment");
 
     // 9. Buyer submits token (manual UPI); stays pending; property NOT reserved yet.
-    const tokenAmount = await tokenAmountSetting();
     const pay = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount: tokenAmount, method: "upi", transactionReference: "QA-UPI-001", idempotencyKey: `qa-${dealId}` }), 201, "token");
     const paymentId = pay.body.data._id;
     expect((await find("payments", paymentId)).status).toBe("pending");
@@ -117,7 +123,6 @@ describe("QA-E2E Sell & Buy lifecycle", () => {
     expect(catalogWhileReserved.body.data.some((row) => String(row._id || row.id) === propertyId)).toBe(false);
 
     // 11. Close.
-    expectStatus(await api("patch", `/admin/sales/deals/${dealId}/stage`, adminToken).send({ stage: "token_payment" }), 200, "deal-token_payment");
     expectStatus(await api("patch", `/admin/sales/deals/${dealId}/payment-plan`, adminToken).send({ paymentType: "full", totalPaid: 2850000 }), 200, "payment-plan");
     expectStatus(await api("patch", `/admin/sales/deals/${dealId}/stage`, adminToken).send({ stage: "full_payment" }), 200, "deal-full_payment");
     expectStatus(await api("patch", `/admin/sales/deals/${dealId}/stage`, adminToken).send({ stage: "documentation" }), 200, "deal-documentation");

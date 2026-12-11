@@ -62,6 +62,8 @@ export const listCustomerDeals = async (actor, query = {}) => {
       stageLabel: dealStageLabels[deal.stage] || deal.stage,
       progressPercent: buyerProgressPercent({ enquiry, visits: linkedVisits, deal, kycStatus: user?.kycStatus }),
       enquiryId: deal.sourceEnquiryId ? String(deal.sourceEnquiryId) : null,
+      propertyId: deal.propertyId ? String(deal.propertyId) : null,
+      tokenPaid: Boolean(deal.financials?.tokenPaid),
       sellRequestId: null,
       updatedAt: deal.lastActivityAt || deal.updatedAt || deal.createdAt || null
     };

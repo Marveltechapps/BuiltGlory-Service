@@ -4,7 +4,7 @@ import request from "supertest";
 import { app, setupIntegrationDb, seedAdmin, bearer } from "../helpers/integrationHarness.js";
 import { getRedis } from "../../config/redis.js";
 import { env } from "../../config/env.js";
-import { api, find, expectStatus, otpLogin, nextPhone, listedProperty, openDeal, tokenAmountSetting, completeKyc } from "./qaHelpers.js";
+import { api, find, expectStatus, otpLogin, nextPhone, listedProperty, openDeal, openTokenDeal, tokenAmountSetting, completeKyc } from "./qaHelpers.js";
 
 jest.setTimeout(180_000);
 setupIntegrationDb();
@@ -118,7 +118,7 @@ describe("RBAC", () => {
     const { token: full } = await seedAdmin();
     const { propertyId } = await listedProperty(full);
     const buyer = await otpLogin();
-    const { dealId } = await openDeal(buyer, propertyId, full);
+    const { dealId } = await openTokenDeal(buyer, propertyId, full);
     const pay = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount: await tokenAmountSetting() }), 201, "token");
     const { token: limited } = await seedAdmin({ email: "limited@builtglory.test", role: "operations", permissions: ["enquiries.read"] });
     const results = {

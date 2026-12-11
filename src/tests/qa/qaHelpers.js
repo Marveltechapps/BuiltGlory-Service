@@ -130,6 +130,16 @@ export const openDeal = async (buyer, propertyId, adminToken) => {
   return { enquiryId, dealId };
 };
 
+/** Admin offers a price, the buyer accepts it, and the admin opens Token Payment — the only point a token can be submitted. */
+export const openTokenDeal = async (buyer, propertyId, adminToken, price = 9000000) => {
+  const opened = await openDeal(buyer, propertyId, adminToken);
+  const offerId = `offer-qa-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  expectStatus(await api("patch", `/admin/sales/deals/${opened.dealId}/offer`, adminToken).send({ offeredPrice: price, offerId }), 200, "deal-offer");
+  expectStatus(await api("post", `/me/deals/${opened.dealId}/offer-decision`, buyer.token).send({ offerId, decision: "accepted" }), 200, "offer-accept");
+  expectStatus(await api("patch", `/admin/sales/deals/${opened.dealId}/stage`, adminToken).send({ stage: "token_payment" }), 200, "deal-token_payment");
+  return opened;
+};
+
 export const tokenAmountSetting = async () => {
   const settings = await col("adminsettings").findOne({});
   return Number(settings?.payment?.tokenAmount ?? 250000);

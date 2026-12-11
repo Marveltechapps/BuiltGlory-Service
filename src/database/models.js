@@ -29,6 +29,7 @@ import { Callback } from "../modules/callbacks/callbacks.model.js";
 import { AppFeedback } from "../modules/appFeedback/appFeedback.model.js";
 import { Notification } from "../modules/notifications/notifications.model.js";
 import { CommunicationLog } from "../modules/communicationLogs/communicationLogs.model.js";
+import { CustomerRequest } from "../modules/customerRequests/customerRequests.model.js";
 import { AdminSetting } from "../modules/adminSettings/adminSettings.model.js";
 import { ContentItem } from "../modules/content/content.model.js";
 import { EditLock } from "../modules/editLocks/editLocks.model.js";
@@ -82,6 +83,7 @@ export const models = {
   AppFeedback,
   Notification,
   CommunicationLog,
+  CustomerRequest,
   AdminSetting,
   ContentItem,
   EditLock,
@@ -128,7 +130,7 @@ export {
   User, Device, Admin, BulkMessage, MessageTemplate, EmailOtp, Property, Favorite, PropertyDailyStat,
   PropertyImportJob, SearchHistory, Location, BuyEnquiry, Visit, ChatThread, SellRequest, Acquisition,
   SalesDeal, Payment, Document, InteriorLead, SupportTicket, ConversationMessage, Callback, AppFeedback,
-  Notification, CommunicationLog, AdminSetting, ContentItem, EditLock, AuditLog, ReportExport,
+  Notification, CommunicationLog, CustomerRequest, AdminSetting, ContentItem, EditLock, AuditLog, ReportExport,
   ReportSchedule, BoostOrder, CareExtension, CareStaff, CareSettings, OfferBanner, SavedSearchAlert,
   NotificationTemplate, NriContract, CareEscalation, MonitorHome, MonitorDevice, MonitorReading,
   MonitorRange, MonitorAlert, OrganicPage, OrganicBytes, OrganicLeadTag, Migration

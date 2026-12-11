@@ -9,6 +9,7 @@ import { writeAuditLog } from "../../services/audit.service.js";
 import { withTransaction } from "../../database/transactions.js";
 import { assertLegalVerification } from "../../services/legalDocumentRules.service.js";
 import { DEFAULT_OFFER_VALIDITY_DAYS } from "../../utils/dealSchedule.js";
+import { mergeAdminNegotiation } from "./acquisitions.offers.js";
 const baseService = createService({ collection: "acquisitions", repository, workflowField: "stage", workflowMap: "acquisitionStage", ownerField: null });
 const ACQUISITION_SELL_REQUEST_STATUSES = ["new", "under_review", "accepted", "approved", "active"];
 const fillSnapshot = (snapshot, seller) => {
@@ -115,7 +116,14 @@ export const service = {
   ...baseService,
   async update(id, data, actor, req) {
     if (data?.stage) throw domainError("Use the stage endpoint to change acquisition stage.");
-    return baseService.update(id, buildUpdatePatch(data), actor, req);
+    const patch = buildUpdatePatch(data);
+    if (data?.negotiation !== undefined) {
+      const before = await repository.findById(id);
+      const merged = mergeAdminNegotiation(before, data.negotiation || {});
+      patch.$set.negotiation = merged.negotiation;
+      if (merged.builtgloryOffer) patch.$set.builtgloryOffer = merged.builtgloryOffer;
+    }
+    return baseService.update(id, patch, actor, req);
   },
   async syncFromSellRequests(actor) {
     const sellRequests = await SellRequest.find({

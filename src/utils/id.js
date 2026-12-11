@@ -17,6 +17,7 @@ const prefixes = {
   admins: "ADM",
   chatThreads: "BG-CHAT",
   communicationLogs: "BG-COMM",
+  customerRequests: "BG-REQ",
   messageTemplates: "BG-TPL",
   bulkMessages: "BG-BULK",
   contentItems: "BG-CNT",

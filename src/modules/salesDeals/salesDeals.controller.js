@@ -29,11 +29,12 @@ export const controller = {
     res.json({ data, meta: { requestId: res.locals.requestId } });
   }),
   updateAdminSalesDealsOffer: asyncHandler(async (req, res) => {
-    const patch = { $set: { lastActivityAt: new Date() } };
-    if (req.body.offeredPrice !== undefined) patch.$set["financials.offeredPrice"] = req.body.offeredPrice;
-    if (req.body.agreedPrice !== undefined) patch.$set["financials.agreedPrice"] = req.body.agreedPrice;
-    const data = await service.update(req.params.dealId, patch, req.actor, req);
+    const data = await service.sendOffer(req.params.dealId, req.body || {}, req.actor, req);
     res.json({ data, meta: { requestId: res.locals.requestId } });
+  }),
+  createMeDealOfferDecision: asyncHandler(async (req, res) => {
+    await service.buyerOfferDecision(req.params.dealId, req.body || {}, req.actor, req);
+    ok(res, await buyerDocuments.getBuyerDealDetail(req.actor, req.params.dealId));
   }),
   updateAdminSalesDealsTokenPayment: asyncHandler(async (req, res) => {
     const { SalesDeal } = await import("./salesDeals.model.js");

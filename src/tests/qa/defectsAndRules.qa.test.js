@@ -4,7 +4,7 @@ import { jest } from "@jest/globals";
 import { setupIntegrationDb, seedAdmin } from "../helpers/integrationHarness.js";
 import { env } from "../../config/env.js";
 import {
-  api, find, col, oid, expectStatus, otpLogin, completeKyc, sellPayload, acquire, listedProperty, openDeal, tokenAmountSetting, LEGAL_DOCUMENTATION
+  api, find, col, oid, expectStatus, otpLogin, completeKyc, sellPayload, acquire, listedProperty, openDeal, openTokenDeal, tokenAmountSetting, LEGAL_DOCUMENTATION
 } from "./qaHelpers.js";
 
 jest.setTimeout(180_000);
@@ -72,28 +72,28 @@ describe("QA-BUG-004 self-declared sell documents", () => {
 });
 
 describe("QA-BUG-005 one property, two buyers", () => {
-  test("a second buyer's token cannot be verified once the property is reserved by another buyer", async () => {
+  test("a second buyer cannot reach token payment or submit a token once another buyer holds the property", async () => {
     const { token: adminToken } = await seedAdmin();
     const { propertyId } = await listedProperty(adminToken);
     const tokenAmount = await tokenAmountSetting();
-    const buyers = [await otpLogin(), await otpLogin()];
-    const payments = [];
-    for (const b of buyers) {
-      await completeKyc(b, adminToken);
-      const { dealId } = await openDeal(b, propertyId, adminToken);
-      const pay = expectStatus(await api("post", "/payments/token", b.token).send({ dealId, amount: tokenAmount, method: "bank", transactionReference: `QA-${b.phone}` }), 201, "token");
-      payments.push({ dealId, paymentId: pay.body.data._id });
-    }
-    expectStatus(await api("patch", `/admin/payments/${payments[0].paymentId}/verify`, adminToken).send({ decision: "paid" }), 200, "verify-1");
+    const [first, second] = [await otpLogin(), await otpLogin()];
+    for (const b of [first, second]) await completeKyc(b, adminToken);
+    const { dealId: secondDealId } = await openDeal(second, propertyId, adminToken);
+    expectStatus(await api("patch", `/admin/sales/deals/${secondDealId}/offer`, adminToken).send({ offeredPrice: 9000000, offerId: "offer-qa-second" }), 200, "second-offer");
+    expectStatus(await api("post", `/me/deals/${secondDealId}/offer-decision`, second.token).send({ offerId: "offer-qa-second", decision: "accepted" }), 200, "second-accept");
+    const { dealId: firstDealId } = await openTokenDeal(first, propertyId, adminToken);
+    const pay = expectStatus(await api("post", "/payments/token", first.token).send({ dealId: firstDealId, amount: tokenAmount, method: "bank", transactionReference: `QA-${first.phone}` }), 201, "token");
+    expectStatus(await api("patch", `/admin/payments/${pay.body.data._id}/verify`, adminToken).send({ decision: "paid" }), 200, "verify-1");
     expect((await find("properties", propertyId)).status).toBe("reserved");
-    const second = await api("patch", `/admin/payments/${payments[1].paymentId}/verify`, adminToken).send({ decision: "paid" });
-    const deal2 = await find("salesdeals", payments[1].dealId);
+
+    const secondToken = await api("post", "/payments/token", second.token).send({ dealId: secondDealId, amount: tokenAmount, method: "bank" });
+    const secondStage = await api("patch", `/admin/sales/deals/${secondDealId}/stage`, adminToken).send({ stage: "token_payment" });
+    const deal2 = await find("salesdeals", secondDealId);
     const paidCount = await col("payments").countDocuments({ propertyId: oid(propertyId), status: "paid", type: "token" });
-    // Expected: rejected (4xx) and only one paid token for the property.
-    expect({ secondStatus: second.status, paidCount, deal2TokenPaid: deal2.financials?.tokenPaid ?? false })
-      .toEqual({ secondStatus: expect.any(Number), paidCount: 1, deal2TokenPaid: false });
-    expect(second.status).toBeGreaterThanOrEqual(400);
-    expect(second.status).toBeLessThan(500);
+    expect({ secondToken: secondToken.status, paidCount, deal2Stage: deal2.stage, deal2TokenPaid: deal2.financials?.tokenPaid ?? false })
+      .toEqual({ secondToken: 422, paidCount: 1, deal2Stage: "negotiation", deal2TokenPaid: false });
+    expect(secondStage.status).toBeGreaterThanOrEqual(400);
+    expect(secondStage.status).toBeLessThan(500);
   });
 });
 
@@ -103,7 +103,7 @@ describe("QA-BUG-006 concurrent admin verification", () => {
     const { propertyId } = await listedProperty(adminToken);
     const buyer = await otpLogin();
     await completeKyc(buyer, adminToken);
-    const { dealId } = await openDeal(buyer, propertyId, adminToken);
+    const { dealId } = await openTokenDeal(buyer, propertyId, adminToken);
     const tokenAmount = await tokenAmountSetting();
     const pay = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount: tokenAmount, method: "upi" }), 201, "token");
     const results = await Promise.all([1, 2, 3].map(() => api("patch", `/admin/payments/${pay.body.data._id}/verify`, adminToken).send({ decision: "paid" })));
@@ -120,7 +120,7 @@ describe("Duplicate / concurrent requests", () => {
     const { propertyId } = await listedProperty(adminToken);
     const buyer = await otpLogin();
     await completeKyc(buyer, adminToken);
-    const { dealId } = await openDeal(buyer, propertyId, adminToken);
+    const { dealId } = await openTokenDeal(buyer, propertyId, adminToken);
     const tokenAmount = await tokenAmountSetting();
     const results = await Promise.all(Array.from({ length: 6 }, () => api("post", "/payments/token", buyer.token).send({ dealId, amount: tokenAmount, method: "upi" })));
     const codes = results.map((r) => r.status);
@@ -132,7 +132,7 @@ describe("Duplicate / concurrent requests", () => {
     const { token: adminToken } = await seedAdmin();
     const { propertyId } = await listedProperty(adminToken);
     const buyer = await otpLogin();
-    const { dealId } = await openDeal(buyer, propertyId, adminToken);
+    const { dealId } = await openTokenDeal(buyer, propertyId, adminToken);
     const tokenAmount = await tokenAmountSetting();
     const a = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount: tokenAmount, idempotencyKey: "qa-key-1" }), 201, "a");
     const b = await api("post", "/payments/token", buyer.token).send({ dealId, amount: tokenAmount, idempotencyKey: "qa-key-1" });
@@ -166,7 +166,7 @@ describe("Payments: negative and boundary", () => {
     const { token: adminToken } = await seedAdmin();
     const { propertyId } = await listedProperty(adminToken);
     const buyer = await otpLogin();
-    const { dealId } = await openDeal(buyer, propertyId, adminToken);
+    const { dealId } = await openTokenDeal(buyer, propertyId, adminToken);
     const tokenAmount = await tokenAmountSetting();
     for (const amount of [tokenAmount - 1, tokenAmount + 1, 1]) expect((await api("post", "/payments/token", buyer.token).send({ dealId, amount })).status).toBe(422);
     for (const amount of [0, -5, "abc"]) expect((await api("post", "/payments/token", buyer.token).send({ dealId, amount })).status).toBe(400);
@@ -179,7 +179,7 @@ describe("Payments: negative and boundary", () => {
     const { propertyId } = await listedProperty(adminToken);
     const owner = await otpLogin();
     const other = await otpLogin();
-    const { dealId } = await openDeal(owner, propertyId, adminToken);
+    const { dealId } = await openTokenDeal(owner, propertyId, adminToken);
     const tokenAmount = await tokenAmountSetting();
     const pay = expectStatus(await api("post", "/payments/token", owner.token).send({ dealId, amount: tokenAmount }), 201, "owner-token");
     const foreignPay = await api("post", "/payments/token", other.token).send({ dealId, amount: tokenAmount });
@@ -196,7 +196,7 @@ describe("Payments: negative and boundary", () => {
     const { token: adminToken } = await seedAdmin();
     const { propertyId } = await listedProperty(adminToken);
     const buyer = await otpLogin();
-    const { dealId } = await openDeal(buyer, propertyId, adminToken);
+    const { dealId } = await openTokenDeal(buyer, propertyId, adminToken);
     expect((await api("post", "/payments/507f1f77bcf86cd799439011/cancel", buyer.token).send({})).status).toBe(404);
     const tokenAmount = await tokenAmountSetting();
     const pay = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount: tokenAmount }), 201, "token");
@@ -209,7 +209,7 @@ describe("Payments: negative and boundary", () => {
     const { token: adminToken } = await seedAdmin();
     const { propertyId } = await listedProperty(adminToken);
     const buyer = await otpLogin();
-    const { dealId } = await openDeal(buyer, propertyId, adminToken);
+    const { dealId } = await openTokenDeal(buyer, propertyId, adminToken);
     const tokenAmount = await tokenAmountSetting();
     const first = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount: tokenAmount }), 201, "first");
     expectStatus(await api("post", `/payments/${first.body.data._id}/cancel`, buyer.token).send({}), 200, "cancel");
@@ -223,7 +223,7 @@ describe("Payments: negative and boundary", () => {
     const { token: adminToken } = await seedAdmin();
     const { propertyId } = await listedProperty(adminToken);
     const buyer = await otpLogin();
-    const { dealId } = await openDeal(buyer, propertyId, adminToken);
+    const { dealId } = await openTokenDeal(buyer, propertyId, adminToken);
     const pay = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount: await tokenAmountSetting() }), 201, "token");
     expect((await api("patch", `/admin/payments/${pay.body.data._id}/verify`, adminToken).send({ decision: "rejected" })).status).toBe(422);
     expectStatus(await api("patch", `/admin/payments/${pay.body.data._id}/verify`, adminToken).send({ decision: "rejected", notes: "UTR not found" }), 200, "reject");
@@ -239,34 +239,31 @@ describe("Lost deal releases only its own reservation", () => {
     const { propertyId } = await listedProperty(adminToken);
     const buyer = await otpLogin();
     const { dealId } = await openDeal(buyer, propertyId, adminToken);
-    const lost = await api("patch", `/admin/sales/deals/${dealId}/lost`, adminToken).send({ lostReason: "Buyer withdrew" });
-    expectStatus(lost, 200, "lost-unpaid");
-    expect((await find("salesdeals", dealId)).stage).toBe("lost");
-    expect((await find("properties", propertyId)).status).toBe("available");
-    expect(await col("payments").countDocuments({ dealId: oid(dealId), type: "refund" })).toBe(0);
-  });
-
-  test("a paid token stays paid, the property returns to the catalogue, and a second lost call conflicts", async () => {
-    const { token: adminToken } = await seedAdmin();
-    const { propertyId } = await listedProperty(adminToken);
-    const buyer = await otpLogin();
-    const { dealId } = await openDeal(buyer, propertyId, adminToken);
-    const pay = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount: await tokenAmountSetting() }), 201, "token");
-    expectStatus(await api("patch", `/admin/payments/${pay.body.data._id}/verify`, adminToken).send({ decision: "paid" }), 200, "verify");
     const [first, second] = await Promise.all([
       api("patch", `/admin/sales/deals/${dealId}/lost`, adminToken).send({ lostReason: "Buyer withdrew" }),
       api("patch", `/admin/sales/deals/${dealId}/lost`, adminToken).send({ lostReason: "Buyer withdrew" })
     ]);
-    const statuses = [first.status, second.status].sort();
-    expect(statuses).toEqual([200, 409]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
     expect((await find("salesdeals", dealId)).stage).toBe("lost");
-    const property = await find("properties", propertyId);
-    expect(property.status).toBe("available");
-    expect(property.reservedByDealId || null).toBeFalsy();
-    expect((await find("payments", pay.body.data._id)).status).toBe("paid");
+    expect((await find("properties", propertyId)).status).toBe("available");
     expect(await col("payments").countDocuments({ dealId: oid(dealId), type: "refund" })).toBe(0);
     const catalog = expectStatus(await api("get", "/properties?limit=100"), 200, "catalog");
     expect(catalog.body.data.some((row) => String(row._id || row.id) === propertyId)).toBe(true);
+  });
+
+  test("a deal holding a verified token cannot be marked lost, so the token and reservation stay intact", async () => {
+    const { token: adminToken } = await seedAdmin();
+    const { propertyId } = await listedProperty(adminToken);
+    const buyer = await otpLogin();
+    const { dealId } = await openTokenDeal(buyer, propertyId, adminToken);
+    const pay = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount: await tokenAmountSetting() }), 201, "token");
+    expectStatus(await api("patch", `/admin/payments/${pay.body.data._id}/verify`, adminToken).send({ decision: "paid" }), 200, "verify");
+    const lost = await api("patch", `/admin/sales/deals/${dealId}/lost`, adminToken).send({ lostReason: "Buyer withdrew" });
+    expect(lost.status).toBeGreaterThanOrEqual(400);
+    expect(lost.status).toBeLessThan(500);
+    expect((await find("salesdeals", dealId)).stage).toBe("token_payment");
+    expect((await find("properties", propertyId)).status).toBe("reserved");
+    expect((await find("payments", pay.body.data._id)).status).toBe("paid");
   });
 });
 
@@ -275,7 +272,7 @@ describe("Verified refund records", () => {
     const { token: adminToken } = await seedAdmin();
     const { propertyId } = await listedProperty(adminToken);
     const buyer = await otpLogin();
-    const { dealId } = await openDeal(buyer, propertyId, adminToken);
+    const { dealId } = await openTokenDeal(buyer, propertyId, adminToken);
     const pay = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount: await tokenAmountSetting() }), 201, "token");
     expectStatus(await api("patch", `/admin/payments/${pay.body.data._id}/verify`, adminToken).send({ decision: "paid" }), 200, "verify");
     const missing = await api("post", `/admin/payments/${pay.body.data._id}/refund`, adminToken).send({});
@@ -330,14 +327,14 @@ describe("Token coupons", () => {
     const amount = Math.round((await tokenAmountSetting()) * 0.9);
     const { propertyId } = await listedProperty(adminToken);
     const buyer = await otpLogin();
-    const { dealId } = await openDeal(buyer, propertyId, adminToken);
+    const { dealId } = await openTokenDeal(buyer, propertyId, adminToken);
     const rejected = await api("post", "/payments/token", buyer.token).send({ dealId, amount, couponCode: "FIRST10" });
     expect(rejected.status).toBeGreaterThanOrEqual(400);
     const paid = expectStatus(await api("post", "/payments/token", buyer.token).send({ dealId, amount, method: "upi", transactionReference: "UPI-COUPON", couponCode: "TOKEN10" }), 201, "coupon-token");
     expect(paid.body.data.amount).toBe(amount);
     expect(String(paid.body.data.couponCode)).toBe("TOKEN10");
     const { propertyId: otherPropertyId } = await listedProperty(adminToken);
-    const { dealId: otherDealId } = await openDeal(buyer, otherPropertyId, adminToken);
+    const { dealId: otherDealId } = await openTokenDeal(buyer, otherPropertyId, adminToken);
     const duplicate = await api("post", "/payments/token", buyer.token).send({ dealId: otherDealId, amount, couponCode: "TOKEN10" });
     expect(duplicate.status).toBeGreaterThanOrEqual(400);
     expect(await col("payments").countDocuments({ couponCode: "TOKEN10" })).toBe(1);

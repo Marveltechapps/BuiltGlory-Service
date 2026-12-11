@@ -27,6 +27,20 @@ const outreachSchema = new mongoose.Schema({
   by: { type: ObjectId, ref: "Admin" }
 }, { strict: false });
 
+export const DEAL_OFFER_STATUSES = ["pending", "accepted", "rejected", "superseded"];
+
+/** A price Builtglory put to the buyer; the buyer answers it from the app or web. */
+const dealOfferSchema = new mongoose.Schema({
+  offerId: { type: String, required: true, trim: true, maxlength: 80 },
+  amount: { type: Number, required: true, min: 1 },
+  message: { type: String, default: "", maxlength: 1000 },
+  status: { type: String, enum: DEAL_OFFER_STATUSES, default: "pending" },
+  createdAt: { type: Date, default: Date.now },
+  createdBy: { type: ObjectId, ref: "Admin" },
+  respondedAt: Date,
+  responseNotes: { type: String, maxlength: 1000 }
+}, { _id: false });
+
 export const schemaDefinition = {
   referenceId: { type: String, required: true, unique: true, index: true },
   stage: { type: String, enum: SALES_DEAL_STAGES, default: "active_leads" },
@@ -60,6 +74,10 @@ export const schemaDefinition = {
     fullPayment: Mixed,
     stagePayment: Mixed,
     interiorDesign: Mixed
+  },
+
+  negotiation: {
+    offers: { type: [dealOfferSchema], default: undefined, validate: arrayMax(50) }
   },
 
   daysInStage: { type: Number, default: 0 },

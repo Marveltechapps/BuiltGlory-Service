@@ -142,6 +142,8 @@ describe("display data on customer lists", () => {
     const buyer = res.body.data.find((row) => row.side === "buyer");
     const seller = res.body.data.find((row) => row.side === "seller");
     expect(buyer.coverPhoto).toBe("s3://bucket/photo.jpg");
+    expect(buyer.propertyId).toBe(String(property._id));
+    expect(buyer.tokenPaid).toBe(false);
     if (seller) expect(seller.coverPhoto).toBe("s3://bucket/photo.jpg");
   });
 });

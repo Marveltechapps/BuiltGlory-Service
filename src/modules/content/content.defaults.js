@@ -4,6 +4,7 @@ import {
   COMPANY_SUPPORT_WHATSAPP_MESSAGE,
   COMPANY_WHATSAPP_DIGITS
 } from "../../constants/companyContact.js";
+import { PRIVACY_POLICY_BODY, TERMS_OF_USE_BODY } from "./legalCopy.js";
 
 export const DEFAULT_CONTENT_ITEMS = [
   {
@@ -54,22 +55,22 @@ export const DEFAULT_CONTENT_ITEMS = [
   {
     slug: "terms-of-service",
     section: "legal",
-    title: "Builtglory Marketplace Agreement",
-    excerpt: "Terms of Service",
-    body: "By using Builtglory you agree to be bound by these terms. We connect buyers, sellers and renters of real estate across India and verify each listing before it appears.\n\nWe collect personal data such as your name, phone, email and location to operate the service. Property documents you upload are stored securely and shared only with parties required for transaction fulfilment.\n\nNo commission is charged to buyers or sellers.",
+    title: "Terms of Use",
+    excerpt: "User agreement for buying and selling property on BuiltGlory",
+    body: TERMS_OF_USE_BODY,
     category: "terms",
     order: 10,
-    metadata: { lastUpdatedLabel: "1 Jan 2026" }
+    metadata: { lastUpdatedLabel: "11 December 2026" }
   },
   {
     slug: "privacy-policy",
     section: "legal",
     title: "Privacy Policy",
     excerpt: "How we use and protect your data",
-    body: "Builtglory collects profile, contact, property preference, transaction, support, and verification information to operate the marketplace.\n\nWe do not sell your data to third parties. Documents are used only for verification and transaction support.\n\nFor privacy questions, contact privacy@builtglory.com.",
+    body: PRIVACY_POLICY_BODY,
     category: "privacy",
     order: 20,
-    metadata: { lastUpdatedLabel: "1 Jan 2026" }
+    metadata: { lastUpdatedLabel: "11 December 2026" }
   },
   {
     slug: "about-builtglory",

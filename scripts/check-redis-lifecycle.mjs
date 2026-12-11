@@ -5,6 +5,8 @@
  */
 process.env.NODE_ENV = "development";
 process.env.REDIS_ENABLED = "true";
+// Without the laptop convenience fallback, an unreachable Redis must leave critical locks failing closed.
+process.env.REDIS_DEV_MEMORY_FALLBACK = "false";
 process.env.REDIS_URL = process.env.REDIS_LIFECYCLE_URL || "redis://127.0.0.1:6399";
 process.env.REDIS_HOST = "";
 process.env.REDIS_PASSWORD = "";

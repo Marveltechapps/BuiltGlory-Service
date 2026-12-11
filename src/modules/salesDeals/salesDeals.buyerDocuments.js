@@ -1,5 +1,7 @@
 import { SalesDeal } from "./salesDeals.model.js";
 import { Document } from "../documents/documents.model.js";
+import { Payment } from "../payments/payments.model.js";
+import { buyerOfferView } from "./salesDeals.offers.js";
 import { notFound } from "../error/error.model.js";
 import { normalizeRegistrationAppointment } from "../../utils/dealSchedule.js";
 
@@ -129,10 +131,32 @@ export const listBuyerDealDocuments = async (actor, dealId) => {
   };
 };
 
+/** Latest token payment the buyer submitted for the deal, so apps show "awaiting verification" instead of "paid". */
+const latestTokenPayment = async (deal) => {
+  const payment = await Payment.findOne({ dealId: deal._id, userId: deal.buyerId, type: "token", ...clean })
+    .sort({ createdAt: -1 })
+    .select("referenceId amount method status createdAt submittedAt verifiedAt rejectedAt rejectionReason failureReason")
+    .lean();
+  if (!payment) return null;
+  return {
+    _id: String(payment._id),
+    referenceId: payment.referenceId,
+    amount: payment.amount,
+    method: payment.method,
+    status: payment.status,
+    submittedAt: payment.submittedAt || payment.createdAt || null,
+    verifiedAt: payment.verifiedAt || null,
+    rejectedAt: payment.rejectedAt || null,
+    rejectionReason: payment.status === "rejected" ? payment.rejectionReason || payment.failureReason || null : null
+  };
+};
+
+export const buyerDealOffers = (deal) => (deal.negotiation?.offers || []).map(buyerOfferView);
+
 export const getBuyerDealDetail = async (actor, dealId) => {
   const deal = await SalesDeal.findOne({ _id: dealId, buyerId: actor.id, ...clean }).lean();
   if (!deal) throw notFound("Deal not found.");
-  const docs = await listBuyerDealDocuments(actor, dealId);
+  const [docs, tokenPayment] = await Promise.all([listBuyerDealDocuments(actor, dealId), latestTokenPayment(deal)]);
   return {
     _id: String(deal._id),
     referenceId: deal.referenceId || null,
@@ -141,6 +165,8 @@ export const getBuyerDealDetail = async (actor, dealId) => {
     propertySnapshot: deal.propertySnapshot || null,
     financials: deal.financials || null,
     sourceEnquiryId: deal.sourceEnquiryId ? String(deal.sourceEnquiryId) : null,
+    offers: buyerDealOffers(deal),
+    tokenPayment,
     registration: docs.registration,
     documents: docs.documents,
     lastActivityAt: deal.lastActivityAt || deal.updatedAt || null

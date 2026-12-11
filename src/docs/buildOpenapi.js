@@ -8,6 +8,7 @@ import { swagger as buyEnquiries } from "../modules/buyEnquiries/buyEnquiries.sw
 import { swagger as callbacks } from "../modules/callbacks/callbacks.swagger.js";
 import { swagger as chatThreads } from "../modules/chatThreads/chatThreads.swagger.js";
 import { swagger as communicationLogs } from "../modules/communicationLogs/communicationLogs.swagger.js";
+import { swagger as customerRequests } from "../modules/customerRequests/customerRequests.swagger.js";
 import { swagger as content } from "../modules/content/content.swagger.js";
 import { swagger as documents } from "../modules/documents/documents.swagger.js";
 import { swagger as editLocks } from "../modules/editLocks/editLocks.swagger.js";
@@ -33,6 +34,7 @@ const moduleSpecs = [
   users,
   admins,
   communicationLogs,
+  customerRequests,
   properties,
   organic,
   buyEnquiries,

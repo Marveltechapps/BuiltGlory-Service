@@ -40,6 +40,17 @@ export const createSchema = z.object({
   }).passthrough().optional()
 }).passthrough().passthrough();
 
+export const offerDecisionSchema = z.object({
+  "body": z.object({
+    "offerId": z.string().trim().min(1).max(80),
+    "decision": z.enum(["accepted", "rejected"]),
+    "notes": z.union([z.string().max(1000).nullable(), z.literal("")]).optional()
+  }).strict(),
+  "params": z.object({
+    "dealId": z.string().regex(/^[a-fA-F0-9]{24}$/)
+  }).passthrough().optional()
+}).passthrough();
+
 export const idParam = z.object({
   "params": z.object({
     "id": z.string().regex(/^[a-fA-F0-9]{24}$/).optional(),
